@@ -243,6 +243,20 @@ if (new URLSearchParams(location.search).has('smoke')) {
   import('./systems/smoke.js').then((m) => m.runSmoke(game)).catch((error) => console.log(`SMOKE FAIL ${error?.stack ?? error}`));
 }
 
+// ?place=<id>[&entry=<id>][&hour=<h>][&vantage=1]: dev shortcut straight into a place (for screenshots of builders,
+// e.g. headless Chrome --screenshot). Skips the title and intro cards; never writes the save.
+const devParams = new URLSearchParams(location.search);
+if (devParams.has('place') && !devParams.has('smoke')) {
+  game.ui.hideTitle();
+  game.newLife('Teo Vey');
+  for (let i = 0; i < 12 && game.ui.confirmCard?.() !== false; i++);
+  game.save.write = () => {};
+  const ecuApi = window.ecu;
+  ecuApi.goto(devParams.get('place'), devParams.get('entry') ?? undefined);
+  if (devParams.has('hour')) ecuApi.setHour(Number(devParams.get('hour')));
+  if (devParams.has('vantage') && game.view?.vantage) game.cameraRig.crane(game.view.vantage);
+}
+
 const titleView = { angle: 0 };
 function driftTitleCamera(dt) {
   titleView.angle += dt * 0.04;
