@@ -1,0 +1,47 @@
+// Jobs and Exchange postings (§5.7). Owner: P2 — stub from skeleton (final shapes).
+// JobDef: { id, name, placeId, clockHotspot, shift: { start, end, days }, wageCr, soil: { clean, wear },
+//   requires: { garment?, presentable? }, standingStart, cash? }
+// Shift hours are Ostrevane time; days are weekday indices (0 Primday … 5 Restday).
+import { JOBS as J, TIME } from '../config.js';
+
+const WEEKDAYS = [0, 1, 2, 3, 4];
+const ALL_DAYS = [0, 1, 2, 3, 4, 5];
+
+export const JOBS = {
+  vatTender: {
+    id: 'vatTender', name: 'Vat tender', placeId: 'vatWorks', clockHotspot: 'timeClock',
+    shift: { start: TIME.shifts.dawn[0], end: TIME.shifts.dawn[1], days: WEEKDAYS },
+    wageCr: J.wages.vatTender, soil: J.soil.vat, requires: {}, standingStart: J.standingStart, soilKind: 'vat',
+  },
+  leadTender: {
+    id: 'leadTender', name: 'Lead tender', placeId: 'vatWorks', clockHotspot: 'timeClock',
+    shift: { start: TIME.shifts.dawn[0], end: TIME.shifts.dawn[1], days: WEEKDAYS },
+    wageCr: J.wages.leadTender, soil: J.soil.vat, requires: {}, standingStart: J.standingStart, soilKind: 'vat',
+  },
+  ductCrew: {
+    id: 'ductCrew', name: 'Duct crew', placeId: 'sump', clockHotspot: 'crewClock',
+    shift: { start: TIME.shifts.swing[0], end: TIME.shifts.swing[1], days: WEEKDAYS },
+    wageCr: J.wages.ductCrew, soil: J.soil.duct, requires: { garment: 'ductCoverall' }, standingStart: J.standingStart, soilKind: 'duct',
+  },
+  clerk: {
+    id: 'clerk', name: 'Clerk, Kessendine Records Annex', placeId: 'kessendine', clockHotspot: 'annexDesk',
+    shift: { start: TIME.shifts.clerk[0], end: TIME.shifts.clerk[1], days: WEEKDAYS },
+    wageCr: J.wages.clerk, soil: J.soil.clerk, requires: { presentable: J.clerk.presentable }, standingStart: J.standingStart, soilKind: 'clerk',
+  },
+  dayLabour: {
+    id: 'dayLabour', name: 'Day labour, porterage', placeId: 'exchange', clockHotspot: 'porterYard',
+    shift: { start: TIME.dayLabourShifts[0][0], end: TIME.dayLabourShifts[0][1], days: ALL_DAYS, alt: TIME.dayLabourShifts[1] },
+    wageCr: J.wages.dayLabour, soil: J.soil.dayLabour, requires: {}, standingStart: 0, soilKind: 'dayLabour', cash: true,
+  },
+};
+
+// Posting templates that the jobOpening event and the Exchange board draw on.
+// Posting: { id, jobId, label, posts, applicants, requires? }
+export const POSTINGS = [
+  { id: 'ductCrewPosting', jobId: 'ductCrew', label: 'Duct crew, Sump Deck −104 · Swing', posts: 2, applicants: 311 },
+  { id: 'annexClerkPosting', jobId: 'clerk', label: 'Clerk, Kessendine Annex', posts: 1, applicants: 2906, requires: 'certificate' },
+];
+
+export function jobDef(id) {
+  return JOBS[id] ?? null;
+}
