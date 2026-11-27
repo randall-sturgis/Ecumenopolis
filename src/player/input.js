@@ -1,4 +1,4 @@
-// Owner: P7 — basic working version from the skeleton.
+// Owner: P7 — keyboard and mouse: held keys, presses, drag-to-look, the wheel.
 
 const LOOK_KEY_SPEED = 260; // pixels-equivalent of mouse drag per second while an arrow key is held
 
@@ -18,6 +18,7 @@ export class Input {
 
     window.addEventListener('keydown', (event) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return; // leave browser shortcuts alone
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       if (event.repeat) return;
       this.held.add(event.code);
@@ -34,8 +35,14 @@ export class Input {
       this.dragging = false;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     });
+    const stopDrag = () => {
+      this.dragging = false;
+    };
+    canvas.addEventListener('pointercancel', stopDrag);
+    canvas.addEventListener('lostpointercapture', stopDrag);
     canvas.addEventListener('pointermove', (event) => {
-      if (this.dragging && this.enabled) this.onLook(event.movementX, event.movementY);
+      // Clamp the odd huge jump (a pointer re-entering the window) so the view never whips round.
+      if (this.dragging && this.enabled) this.onLook(Math.max(-80, Math.min(80, event.movementX)), Math.max(-80, Math.min(80, event.movementY)));
     });
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();

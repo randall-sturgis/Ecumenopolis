@@ -114,3 +114,24 @@ export function nextAt(t, hour, weekday = undefined) {
   }
   return candidate;
 }
+
+/** Game hours from t until the next `hour` (and weekday, if given). */
+export function hoursUntil(t, hour, weekday = undefined) {
+  return nextAt(t, hour, weekday) - t;
+}
+
+/** Absolute time of `hour` on game day `day` (Ostrevane). */
+export function timeOn(day, hour) {
+  return (day - 1) * 24 + hour;
+}
+
+/**
+ * The light phase at a place's schedule at time t, honouring world events: a `powerDip` takes the
+ * sector's own panels (not the sky, and not another sector's) down to `dim` for its hours.
+ * Returns { phase, k, dip? }.
+ */
+export function lightPhaseAt(state, t = state.t, schedule = 'ostrevane') {
+  const dip = schedule === 'ostrevane' && (state?.world?.active ?? []).some((e) => e.id === 'powerDip' && (e.untilH == null || e.untilH > t) && (e.fromH == null || e.fromH <= t));
+  if (dip) return { phase: 'dim', k: 0, dip: true };
+  return lightPhase(localHour(t, schedule));
+}

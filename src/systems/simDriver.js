@@ -1,23 +1,33 @@
-// Owner: P8 — working version from the skeleton (§11.6): the bridge between the pure sim and the stage.
+// Owner: P8 — the bridge between the pure sim and the stage (§11.6). Routes events for everyone: every
+// SimEvent goes out on game.bus as `sim:<type>`; the few that move the stage (arrive, collapse, ending, cards)
+// are handled here, and so are the autosave points (dawn, each wake, each arrival, after rent).
 import { TIME } from '../config.js';
-import { advance, perform, chooseCard, lightPhase, localHour, crowdDensity } from '../sim/index.js';
+import { advance, perform, chooseCard, lightPhaseAt, localHour, crowdDensity } from '../sim/index.js';
 import { cardDef } from '../data/cards.js';
 import { ENDINGS } from '../data/text.js';
 
 const ABANDONABLE = new Set(['queue', 'wait', 'sit']); // busy:abandon cancels these (§11.3)
 const POOL_KICKER = { shift: 'On shift', queue: 'In the queue', moment: 'A moment', npc: 'Someone you know' };
+const TRAVEL_ACTIVITIES = new Set(['ride', 'travel', 'walk']);
+const RENT_REASON = /rent|arrears|hold|levy|deposit/i;
 
 /**
- * Turns real seconds into game hours, calls the sim, and routes what comes back: every SimEvent goes out on
- * game.bus as `sim:<type>`, and the few that move the stage (arrive, collapse, ending, cards) are handled here.
+ * Turns real seconds into game hours, calls the sim, and routes what comes back.
+ *
+ * Public: tickFree(dt), tickSkip(dt), refreshPhase(), run(actionId, ctx, opts), abandon(), enterSkip(opts),
+ * endSkip(), route(events), showPendingCard(), chooseCard(i), showEnding(id), entered(placeId, entryId, opts),
+ * autosave(reason), and the fields phaseInfo, density, rateOverride, pose.
  */
 export class SimDriver {
   constructor(game) {
     this.game = game;
     this.phaseInfo = { phase: 'daybright', k: 0 }; // the current place's light phase
-    this.density = 0.5; // crowd density at the current hour
+    this.density = 0.5; // crowd density at the current hour (local to the place's schedule)
     this.rateOverride = null; // game hours per real second set by a ride or fade, else skipRate()
     this.pendingAfterSkip = null;
+    this.pose = null; // { name, anchorId } of the timed action in progress (restored by a load)
+    this.saveDue = null; // the reason for an autosave waiting for a calm moment
+    this.lastSaveT = null;
   }
 
   get state() {
@@ -39,7 +49,8 @@ export class SimDriver {
     const hours = (dt * this.game.timeScale) / TIME.realSecondsPerGameHour;
     this.#advance(hours, this.game.player.activity ?? 'idle');
     // Something in the sim started a timed action on its own (a collapse into sleep, an escort): skip it.
-    if (state.busy && this.game.mode === 'playing') this.enterSkip({ activity: state.busy.activity, label: state.busy.label });
+    if (this.state?.busy && this.game.mode === 'playing') this.enterSkip({ activity: this.state.busy.activity, label: this.state.busy.label });
+    this.#flushSave();
   }
 
   /** Skipping or riding: the clock spins at the busy activity's rate until busy clears. */
@@ -56,10 +67,11 @@ export class SimDriver {
     if (this.rateOverride != null && busy.untilH != null) hours = Math.min(hours, Math.max(busy.untilH - state.t, 0) + 1e-6);
     this.#advance(hours, busy.activity ?? 'idle');
     if (!this.state.busy && !this.state.pendingCard) this.endSkip();
+    this.#flushSave();
   }
 
   #advance(hours, activity) {
-    if (hours <= 0) return;
+    if (!(hours > 0)) return;
     let events = [];
     try {
       events = advance(this.state, hours, { activity, crowdDensity: this.density }) ?? [];
@@ -74,11 +86,12 @@ export class SimDriver {
     const state = this.state;
     if (!state) return this.phaseInfo;
     const schedule = this.game.def?.lightSchedule ?? 'ostrevane';
-    const info = lightPhase(localHour(state.t, schedule));
+    const hour = localHour(state.t, schedule);
+    const info = lightPhaseAt(state, state.t, schedule);
     const changed = info.phase !== this.phaseInfo.phase;
     this.phaseInfo = info;
-    this.density = crowdDensity(localHour(state.t, schedule));
-    if (changed) this.game.bus.emit('phase', info);
+    this.density = crowdDensity(hour);
+    if (changed) this.#emit('phase', info);
     return info;
   }
 
@@ -108,7 +121,10 @@ export class SimDriver {
     }
     this.route(r.events ?? []);
     if (r.sound) game.audio?.cue(r.sound);
-    if (r.pose) game.player.setPose(r.pose.name, game.view?.anchors?.[r.pose.anchorId] ?? null);
+    if (r.pose) {
+      this.pose = { name: r.pose.name, anchorId: r.pose.anchorId ?? null };
+      game.player.setPose(r.pose.name, game.view?.anchors?.[r.pose.anchorId] ?? null);
+    }
     if (r.busy && state.busy) {
       const busy = state.busy;
       const rate = opts.seconds ? Math.max(busy.untilH - state.t, 0) / opts.seconds : null;
@@ -116,6 +132,7 @@ export class SimDriver {
     }
     this.#after(r.after);
     if (state.pendingCard) this.showPendingCard();
+    this.#flushSave();
     return r;
   }
 
@@ -146,7 +163,7 @@ export class SimDriver {
     if (game.mode === 'skipping') {
       game.ui.showSkip({ label: label || busy?.label || '', activity, abandonable: ABANDONABLE.has(activity) });
       game.cameraRig.orbit(true);
-      game.bus.emit('skip:start', { activity, label, hours: busy ? busy.untilH - busy.startH : 0 });
+      this.#emit('skip:start', { activity, label: label || busy?.label || '', hours: busy ? busy.untilH - busy.startH : 0 });
     }
   }
 
@@ -159,10 +176,20 @@ export class SimDriver {
     game.ui.hideSkip();
     game.cameraRig.orbit(false);
     game.player.setPose(null);
-    if (was === 'skipping') game.bus.emit('skip:end', {});
+    this.pose = null;
+    if (was === 'skipping') this.#emit('skip:end', {});
   }
 
   // --- Routing -----------------------------------------------------------------------------------
+
+  /** Emit on the bus; a listener that throws is logged and never stops the rest of the routing. */
+  #emit(name, payload) {
+    try {
+      this.game.bus.emit(name, payload);
+    } catch (error) {
+      console.error(`[driver] a listener for "${name}" threw`, error);
+    }
+  }
 
   /** Send every SimEvent out on the bus, and act on the ones that move the stage. */
   route(events) {
@@ -171,13 +198,18 @@ export class SimDriver {
     let collapsed = false;
     let ending = null;
     for (const e of events) {
-      game.bus.emit(`sim:${e.type}`, e);
+      if (!e || typeof e.type !== 'string') continue;
+      this.#emit(`sim:${e.type}`, e);
       switch (e.type) {
         case 'log':
-          game.ui.say(e.text, e.kind ?? 'plain');
+          if (e.text) game.ui.say(e.text, e.kind ?? 'plain');
           break;
         case 'arrive':
-          game.travel.arrive(e);
+          try {
+            game.travel.arrive(e);
+          } catch (error) {
+            console.error('[driver] arrival failed', error);
+          }
           break;
         case 'card':
         case 'moment':
@@ -185,10 +217,16 @@ export class SimDriver {
           break;
         case 'busy':
           if (e.text && e.phase !== 'start') game.ui.say(e.text, e.phase === 'abandoned' ? 'warn' : 'plain');
-          if (e.phase === 'done' && /^sleep/.test(e.actionId ?? '')) this.autosave(); // each wake from sleep
+          if (e.phase === 'done' && /^(sleep|hospital:recover)/.test(e.actionId ?? '')) this.autosave('wake'); // each wake from sleep
           break;
         case 'money':
-          if (/rent/i.test(e.reason ?? '') && e.delta < 0) this.autosave(); // after paying rent
+          if (e.delta < 0 && RENT_REASON.test(e.reason ?? '')) this.autosave('rent'); // after paying rent
+          break;
+        case 'housing':
+          if (e.status === 'housed') this.autosave('rent');
+          break;
+        case 'phase':
+          if (e.phase === 'rising') this.autosave('dawn'); // the panels come up: a new day's save
           break;
         case 'collapse':
           collapsed = true;
@@ -201,10 +239,10 @@ export class SimDriver {
       }
     }
     if (collapsed && !ending) this.#collapse();
-    if (ending) this.#ending(ending);
+    if (ending) this.showEnding(ending);
   }
 
-  /** Collapse: the sim has moved you to the Sector Hospital; follow it there (§9.3). */
+  /** Collapse: the sim has moved you to the Sector Hospital; follow it there (§9.3). Audio hears sim:collapse. */
   #collapse() {
     const { game } = this;
     const location = this.state.location ?? {};
@@ -212,24 +250,25 @@ export class SimDriver {
     this.endSkip();
     game.ui.closePanels();
     game.travel.arrive(goto);
-    game.audio?.cue('collapse');
   }
 
-  #ending(id) {
+  /** The ending card (§9.3): "Wake at the last dawn" loads the autosave; "Begin a new life". */
+  showEnding(id) {
     const { game } = this;
+    this.saveDue = null; // never overwrite the last dawn with the ending
     this.endSkip();
     game.mode = 'ended';
     game.ui.closePanels();
-    game.bus.emit('game:ended', { id });
+    this.#emit('game:ended', { id });
     const text = ENDINGS[id] ?? { title: 'The end', text: '' };
-    const corvel = this.state.npcs?.corvel?.regard ?? 0;
+    const corvel = this.state?.npcs?.corvel?.regard ?? 0;
     const buttons = [];
     if (game.save.exists) buttons.push({ label: ENDINGS.buttons?.wake ?? 'Wake at the last dawn', run: () => game.continueLife() });
     buttons.push({ label: ENDINGS.buttons?.anew ?? 'Begin a new life', run: () => game.newLife() });
     game.ui.showCard({
       kicker: 'Ostrevane Sector',
       title: text.title,
-      paragraphs: [text.text, id === 'register' && corvel >= 50 ? text.corvel : null],
+      paragraphs: [text.text, id === 'register' && corvel >= 50 ? text.corvel : null].filter(Boolean),
       buttons,
     });
   }
@@ -248,9 +287,14 @@ export class SimDriver {
       kicker: POOL_KICKER[pending.pool] ?? '',
       title: def?.title ?? pending.cardId,
       paragraphs: [def?.text ?? ''],
-      buttons: choices.map((choice, index) => ({ label: choice.label, run: () => this.chooseCard(index) })),
+      // A choice you cannot pay for is shown greyed (every card has a free one), so Enter never strands you.
+      buttons: choices.map((choice, index) => {
+        const cost = Math.max(0, -(choice.effects?.credits ?? 0));
+        const enabled = !(cost > 0 && (this.state.credits ?? 0) < Math.round(cost * 10));
+        return { label: choice.label, run: () => this.chooseCard(index), ...(enabled ? {} : { enabled: false }) };
+      }),
     });
-    game.audio?.cue('cardIn');
+    game.audio?.cue('cardIn'); // (ui.showCard emits card:shown)
   }
 
   chooseCard(index) {
@@ -265,28 +309,45 @@ export class SimDriver {
       state.pendingCard = null; // never leave the game stuck behind a card
       r = { ok: false, text: '', events: [] };
     }
-    game.bus.emit('card:chosen', { cardId, index });
+    this.#emit('card:chosen', { cardId, index });
     if (r?.text) game.ui.say(r.text, r.ok ? 'plain' : 'warn');
     this.route(r?.events ?? []);
     if (state.pendingCard) this.showPendingCard();
+    this.#flushSave();
   }
 
   // --- Places ------------------------------------------------------------------------------------
 
   /** Called by travel once a place is loaded and the player stands in it. */
   entered(placeId, entryId, { autosave = true } = {}) {
-    const { game } = this;
     this.refreshPhase();
-    game.bus.emit('place:entered', { placeId, entryId, def: game.def });
-    game.bus.emit('phase', this.phaseInfo);
-    if (autosave) this.autosave(); // on each place change
+    this.#emit('place:entered', { placeId, entryId, def: this.game.def });
+    this.#emit('phase', this.phaseInfo);
+    if (autosave) this.autosave('arrive'); // on each place change
+    this.#flushSave();
   }
 
-  autosave() {
+  // --- Autosave ----------------------------------------------------------------------------------
+
+  /** Ask for an autosave. It is written at the next calm moment (not mid-ride, not behind a card). */
+  autosave(reason = 'auto') {
     const { game } = this;
-    if (game.mode === 'title' || this.state?.ended) return;
+    if (game.mode === 'title' || !this.state || this.state.ended) return;
+    this.saveDue = reason;
+  }
+
+  #flushSave() {
+    const { game } = this;
+    const reason = this.saveDue;
+    if (!reason) return;
+    const state = this.state;
+    if (!state || state.ended || game.mode === 'title' || game.mode === 'ended') return void (this.saveDue = null);
+    // Mid-journey the place on screen and the sim disagree; wait for the arrival (which saves anyway).
+    if (game.mode === 'riding' || game.travel?.moving) return;
+    if (state.busy && TRAVEL_ACTIVITIES.has(state.busy.activity) && /^travel/.test(state.busy.actionId ?? '')) return;
+    this.saveDue = null;
     try {
-      game.save?.write();
+      if (game.save?.write()) this.lastSaveT = state.t;
     } catch (error) {
       console.warn('[driver] autosave failed', error);
     }

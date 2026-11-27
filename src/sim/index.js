@@ -3,17 +3,17 @@
 import { NEEDS, HOUSING, TIME } from '../config.js';
 import { PLACES } from '../data/places.js';
 import { cr, clock, dateLine, big, level as levelText } from '../core/format.js';
-import { dayOf, hourOf, weekdayOf, weekdayIndex, sixdayOf, lightPhase, localHour, nextAt } from './clock.js';
+import { dayOf, hourOf, weekdayOf, weekdayIndex, sixdayOf, localHour, nextAt, lightPhaseAt } from './clock.js';
 import { advance as simAdvance } from './simulate.js';
 import { needLevel, placeAq, airGrade as gradeOf, variety } from './needs.js';
 import { presentable } from './clothing.js';
 import { totalDebt, toTenths } from './economy.js';
-import { rentCr } from './housing.js';
+import { rentCr, dueAtH, owed } from './housing.js';
 import { scheduleFor, getJob, performance } from './work.js';
 import { choose } from './cards.js';
-import { npcsAt as whoIsAt } from './npcs.js';
-import { planetPopulation, sectorPopulation, placeCensus as censusOf } from './census.js';
-import { ARCS, hints as hintList } from './goals.js';
+import { npcsAt as whoIsAt, npcsPresent } from './npcs.js';
+import { planetPopulation, sectorPopulation, placeCensusAt } from './census.js';
+import { hints as hintList, arcList } from './goals.js';
 import { CONDITIONS } from './health.js';
 import { listActions as list, perform as run } from './actions/registry.js';
 import { exitCheck } from './actions/travel.js';
@@ -32,6 +32,14 @@ export { createState, migrate, SCHEMA_VERSION } from './state.js';
 export { dayOf, hourOf, weekdayOf, sixdayOf, lightPhase, localHour, crowdDensity, isOpen, WEEKDAYS } from './clock.js';
 export { route } from './routes.js';
 export { checkRequirement } from './actions/registry.js';
+export { lightPhaseAt } from './clock.js';
+// Integration: helpers the stage (UI, debug) reaches through the facade.
+export { arcList, endingWarnings } from './goals.js';
+export { talkOptions, lineFor, sayLine, peopleKnown, corvelStories, npcsPresent } from './npcs.js';
+export { placeCensusAt, censusLines } from './census.js';
+export { startEvent, upcomingEvents } from './events.js';
+export { hire, dismiss, addPosting } from './work.js';
+export { lockOut, dueAtH } from './housing.js';
 
 /**
  * Advance the world. ctx = { activity: 'idle'|'walk'|'hurry'|'sleep'|'shift'|'queue'|'ride'|'sit', crowdDensity? }.
@@ -56,9 +64,9 @@ export function canUseExit(state, placeId, exitId) {
   return exitCheck(state, placeId, exitId);
 }
 
-/** Named people present: [{ npcId, spot }]. */
-export function npcsAt(placeId, t) {
-  return whoIsAt(placeId, t);
+/** Named people present: [{ npcId, spot }]. With `state`, people who are away (ill, …) are left out. */
+export function npcsAt(placeId, t, state) {
+  return state ? npcsPresent(state, placeId, t) : whoIsAt(placeId, t);
 }
 
 /** Choose option `choiceIndex` of state.pendingCard. Returns a Result. */
@@ -122,8 +130,16 @@ function nextObligation(state) {
     }
   }
   if (state.housing.home) {
-    const due = state.housing.paidUntilH;
-    items.push({ kind: 'rent', label: 'Rent', atH: due, inHours: due - state.t, text: `Rent · ${weekdayOf(due)} ${clock(due)} · ${cr(toTenths(rentCr(state)))}` });
+    const status = state.housing.status;
+    if (status === 'housed') {
+      const due = dueAtH(state);
+      items.push({ kind: 'rent', label: 'Rent', atH: due, inHours: due - state.t, text: `Rent · ${weekdayOf(due)} ${clock(due)} · ${cr(toTenths(rentCr(state)))}` });
+    } else {
+      // Past due: no countdown, just what the steward wants (arrears, the fee, the hold release).
+      const total = owed(state)?.total ?? toTenths(rentCr(state));
+      const what = status === 'arrears' ? 'Rent overdue' : status === 'notice' ? 'Notice of Removal' : 'Door sealed';
+      items.push({ kind: 'rent', label: what, atH: state.t, inHours: 0, text: `${what} · ${cr(total)} owed` });
+    }
   }
   items.sort((a, b) => a.atH - b.atH);
   return items[0] ?? null;
@@ -137,7 +153,7 @@ function presentableHere(state) {
 function placeCensus(state) {
   const placeId = state.location.placeId;
   const place = PLACES[placeId];
-  const census = censusOf(placeId);
+  const census = placeCensusAt(placeId, state.t);
   const aq = Math.round(placeAq(state));
   const grade = gradeOf(aq);
   const planet = planetPopulation(state.t);
@@ -186,13 +202,7 @@ function forecast(state) {
 
 /** Things on my mind: [{ id, title, steps, progress, done }] (hidden arcs left out until revealed). */
 function arcs(state) {
-  return ARCS.filter((a) => !a.hidden || state.goals[a.id]?.progress > 0 || state.goals[a.id]?.revealed).map((a) => ({
-    id: a.id,
-    title: a.title,
-    steps: a.steps ?? 1,
-    progress: state.goals[a.id]?.progress ?? 0,
-    done: Boolean(state.goals[a.id]?.done),
-  }));
+  return arcList(state);
 }
 
 /** [{ id, name, treated, sinceH, untilH, hoursLeft }]. */
@@ -211,7 +221,7 @@ function conditions(state) {
 function time(state) {
   const place = PLACES[state.location.placeId];
   const schedule = place?.lightSchedule ?? 'ostrevane';
-  const { phase, k } = lightPhase(localHour(state.t, schedule));
+  const { phase, k } = lightPhaseAt(state, state.t, schedule);
   const phaseName = phase.charAt(0).toUpperCase() + phase.slice(1);
   return {
     t: state.t,

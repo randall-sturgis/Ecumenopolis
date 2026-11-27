@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CAMERA, RENDER } from './config.js';
 import { Emitter } from './core/events.js';
 import { big, cr, dur, level } from './core/format.js';
-import { createState, select } from './sim/index.js';
+import { createState, select, censusLines } from './sim/index.js';
 import { INTRO_CARDS, NAMES } from './data/text.js';
 import { PlaceManager } from './world/placeManager.js';
 import { Lighting } from './world/lighting.js';
@@ -195,6 +195,7 @@ input.onPress('Escape', () => {
     { label: 'Go on', enabled: true, run: () => {} },
     { label: 'Save now', enabled: true, run: () => ui.toast(game.save.write() ? 'Saved.' : 'Could not save.') },
     { label: game.audio.muted ? 'Sound: off' : 'Sound: on', enabled: true, run: () => ui.toast(game.audio.toggleMute() ? 'Sound off.' : 'Sound on.') },
+    { label: `Detail: ${game.quality === 'low' ? 'low' : 'high'}`, enabled: true, run: () => ui.toast(`Detail ${game.places.setQuality(game.quality === 'low' ? 'high' : 'low')}.`) },
     { label: 'Begin a new life (this one is forgotten)', enabled: true, run: () => game.newLife() },
   ]);
 });
@@ -218,6 +219,11 @@ function observeNumbers() {
   if (census?.aq != null) lines.push(`Air grade ${census.grade} (${census.aq})`);
   if (census?.sector != null) lines.push(`${big(census.sector)} in Ostrevane Sector`);
   if (census?.planet != null) lines.push(`Trantor ${big(census.planet)}`);
+  try {
+    lines.push(...(censusLines(def.id, game.sim.t) ?? []));
+  } catch {
+    // the planet's figures are enough
+  }
   lines.push(`Level ${level(def.level ?? 0)}${def.district ? ` · ${def.district}` : ''}`);
   return lines;
 }
@@ -254,8 +260,29 @@ if (devParams.has('place') && !devParams.has('smoke')) {
   const ecuApi = window.ecu;
   ecuApi.goto(devParams.get('place'), devParams.get('entry') ?? undefined);
   if (devParams.has('hour')) ecuApi.setHour(Number(devParams.get('hour')));
-  if (devParams.has('vantage') && game.view?.vantage) game.cameraRig.crane(game.view.vantage);
+  if (devParams.has('vantage')) {
+    // The place may still be loading: crane once it has been entered (and now, if it already has).
+    const off = game.bus.on('place:entered', () => {
+      off?.();
+      if (game.view?.vantage) game.cameraRig.crane(game.view.vantage);
+    });
+    if (game.view?.vantage && game.def?.id === devParams.get('place')) game.cameraRig.crane(game.view.vantage);
+  }
 }
+
+// Builders that show sim facts (the cell's door light, shelf, terminal) read them through view.sync(sim):
+// on arrival and about once a second. Builders never import the sim themselves.
+function syncView() {
+  if (!game.sim || !game.view?.sync) return;
+  try {
+    game.view.sync(game.sim);
+  } catch (error) {
+    if (!syncView.warned) console.warn('[main] view.sync failed', error);
+    syncView.warned = true;
+  }
+}
+game.bus.on('place:entered', syncView);
+let syncClock = 0;
 
 const titleView = { angle: 0 };
 function driftTitleCamera(dt) {
@@ -269,7 +296,7 @@ function driftTitleCamera(dt) {
 // --- The loop (§11.8) --------------------------------------------------------------------------
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
   last = now;
   const modal = ui.isModal;
 
@@ -294,6 +321,11 @@ function frame(now) {
   // 4–6. The place, its people, its light.
   const phaseInfo = driver.refreshPhase();
   const t = game.sim?.t ?? 0;
+  syncClock += dt;
+  if (syncClock >= 1) {
+    syncClock = 0;
+    syncView();
+  }
   game.view?.update(dt, t, phaseInfo);
   game.crowd.update(dt, t, game.sim ? driver.density : 0.6);
   if (game.sim) game.npcActors.update(dt, t);

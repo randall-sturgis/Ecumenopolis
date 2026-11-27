@@ -124,6 +124,12 @@ export function checkRequirement(state, reqId, ctx = {}) {
       return Boolean(state.flags[a]) || 'Not yet.';
     case 'housed':
       return state.housing.status === 'housed' || 'Needs a paid-up address.';
+    case 'cellOpen': {
+      // 'cellOpen' or 'cellOpen:<homeId>': your own door opens while the tenancy stands (housed/arrears/notice).
+      const h = state.housing;
+      if (a && h.home && h.home !== a) return 'Not your door any more.';
+      return (['housed', 'arrears', 'notice'].includes(h.status) && (!a || h.home === a)) || 'The door is sealed. Notice of Removal, Hive 12 Steward.';
+    }
     case 'certificate':
       return state.job.certificate || 'Needs the clerical certificate.';
     default:

@@ -11,6 +11,7 @@ export const TIME = {
   rideSeconds: { express: 22, lift: 10, freight: 10 }, // DESIGN: freight rides reuse the lift length
   habitSeconds: 3, // habit-travel montage, any length
   substepHours: 0.1, // advance() never steps further than this at once
+  freeRoamMaxCallHours: 0.05, // P1: an advance() call this short is a free-roam frame (moments may come)
   startDay: 1,
   startHour: 5.5, // day 1, Primday, 05:30
   sixdayOffset: 30, // sixday = 30 + floor((day-1)/6) + 1, so the game opens in Sixday 31
@@ -91,6 +92,9 @@ export const NEEDS = {
     troughLitres: 2,
     meterCrPerLitre: 0.4, // Lantern Close metered tap
     sealedLitres: 0.5,
+    // P1 additions: how long the other taps take (no queue at the works, the sump or the grey tap).
+    greyMinutes: 3, fillMinutes: 2, meterMinutes: 2, worksTapMinutes: 5, sipMinutes: 0,
+    tapQueuePlaces: ['tapGallery'], // hotspots whose tap has the morning and evening queue
   },
 
   food: {
@@ -116,7 +120,7 @@ export const NEEDS = {
     hurryMul: 1.3,
     badAirBelow: 40, badAirMul: 1.25,
     asleepGain: 11, // +11 × quality per hour asleep
-    quality: { cell: 1.0, lanternCell: 1.1, hall: 0.7, bench: 0.45 },
+    quality: { cell: 1.0, lanternCell: 1.1, hall: 0.7, bench: 0.45, floor: 0.45, hospital: 1.0 },
     badAirQualityMul: 0.8,
     coughQualityMul: 0.85,
     lowShelterBelow: 30, lowShelterQualityMul: 0.9,
@@ -130,6 +134,14 @@ export const NEEDS = {
     alarmLeadMinutes: 45, alarmDefault: true,
     sitPerHour: 3,
     waitChoices: [0.25, 1], // Z: 15 min, 1 h, or until a chosen hour
+    // P1 additions
+    lateWakeHour: 8, // a second "until" row: a Restday lie-in
+    nightHours: 8, // an "until" row for odd-hour sleepers: about a night from now
+    naturalWakeAfterPlannedHours: 10, // a very long sleep ends on its own once Rest reaches 100
+    minRiskHours: 1, // the sleep hall and the bench only roll losses and fines for sleeps this long
+    sitChoices: [0.5, 1], // sit a while, or an hour
+    calmMinSitHours: 0.25, // the Overlook bench: sit this long for a calm night
+    collapseQualityBed: 'floor',
   },
 
   shelter: {
@@ -180,6 +192,12 @@ export const HEALTH = {
   },
   hospital: { costCr: 40, minutes: 30, health: 20 },
   collapse: { wakeHours: 12, health: 30, debtCr: 60, standing: -10 },
+  // P1 additions
+  treatOrder: ['gutFever', 'greyCough', 'skinRash'], // what the infirmary treats first (one per visit)
+  infirmaryLastNumberHours: 1.5, // no new numbers this close to closing (unless called forward)
+  calledForwardMinutes: [10, 20], // health < 15: Sister Amaryn calls you to the front
+  hospitalFeeds: { water: 55, food: 45, air: 60, perHour: 20 }, // the ward's drip and oxygen: up to these, at this rate
+  exhaustionTheftShare: 0.1, // collapse theft with nothing in the pockets: a tenth of the credits
   endings: {
     deathHospitalDebtCr: 150,
     deathCollapses: 3, deathWindowDays: 12,
@@ -212,6 +230,9 @@ export const ECON = {
   telescope: 0.5,
   rumour: 0.5,
   garmentSellFactor: 0.3, // floor(price × wear/100 × 0.3)
+  plainTunicValueCr: 7, // DESIGN: the start tunic has no list price; resale values it like a used tunic
+  stallVendors: ['brannoch', 'pell', 'ragExchange', 'apothecary', 'kiosk', 'growers', 'waterSeller', 'outfitter', 'teaKiosk'],
+  repayChunkCr: 10, // lender:repay offers "all" and a chunk of this size
   debts: {
     lender: { borrowCr: 30, owedCr: 36, dueDays: 6, rollover: 0.2, maxOutstandingCr: 90 },
     hospital: { garnish: 0.25 },
@@ -247,6 +268,11 @@ export const HOUSING = {
   sleepHall: { costCr: 3, quality: 0.7, lossChance: 0.1 },
   bench: { quality: 0.45, fineChance: 0.3, fineCr: 5, lossChance: 0.2 },
   lantern: { rentCr: 100, depositCr: 120, level: -53, levels: [-53, -40], aq: 70, cell: { width: 2.4, depth: 3.0 } },
+  // P2 additions
+  payMinutes: 3, // paying at the steward's window or the terminal
+  lanternMinutes: 30, // the Lantern Close paperwork
+  newLeaseMinHours: 72, // a new lease that would be due within this many hours runs to the following Restday
+  graceWindowHours: 48, // rent:grace can be asked this close to the due time (or in arrears)
 };
 
 // --- JOBS ---------------------------------------------------------------------------------------
@@ -289,6 +315,22 @@ export const JOBS = {
     passPermitCr: 3,
   },
   shiftCards: { first: 0.5, secondChance: 0.35, second: 0.75 },
+  // P2 additions
+  clockInEarlyHours: 1.5, // how long before the start the clock takes your card
+  overtimeWindowMinutes: 30, // overtime is offered at the clock this long after the shift ends
+  tobinCover: { regard: 40, perSixday: 1 }, // Tobin punches you in once per sixday
+  exchange: {
+    reportMinutes: 20, registerMinutes: 30, postingsMinutes: 2, applyMinutes: 30, sponsorMinutes: 20,
+    applyChance: { ductCrew: 0.55, leadTender: 0, vatTender: 0.5, clerk: 0 }, applyRetryDays: 1,
+    noAddressStatuses: ['lockedOut', 'evicted'],
+    drawEntryHours: [[5, 6.25], [12, 13.25]], // when you can put your name in for the 06:00 and 13:00 draws
+    drawMinutesAfter: 5, // entering after the draw hour still gets you a late draw this quickly
+  },
+  classMinutes: 120, classJoinLateMinutes: 30,
+  examMinutes: 120, examWindow: [9.5, 10.25],
+  interviewMinutes: 45, annexRetryDays: 2,
+  letterMinutes: 10, advanceMinutes: 5,
+  postingDays: 6, // a posting stays on the board this long
 };
 
 // --- CLOTHING -----------------------------------------------------------------------------------
@@ -320,6 +362,8 @@ export const TRAVEL = {
   slidewalkMul: 2.5,
   slidewalkWidth: 3,
   span: { km: 22, planetKm: 64000 },
+  // P1 additions: for the km-travelled stat.
+  kmPerHour: { walk: 4.5, express: 40, lift: 3, freight: 2 },
 };
 
 // --- CROWD --------------------------------------------------------------------------------------

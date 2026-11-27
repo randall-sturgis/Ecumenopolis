@@ -22,8 +22,7 @@ export const PLACES = {
     census: { label: 'in Hive 12', value: 38416 },
     crowd: { peak: 0, night: 0, far: 0 },
     ambience: { drone: 0.5, vent: 0.7, crowd: 0.15, reverb: 0.2, depth: 62 },
-    observe: 'Cell 4417-K. One point eight metres by two point four, a lock that works, a shelf, a vent register. ' +
-      'Through the left wall someone is practising the same four notes. Above and below, thirty-eight thousand doors like this one.',
+    observe: 'Cell 4417-K: one point eight metres by two point four, a lock that works, a shelf, and a vent register that rattles when the trunk breathes. Through the left wall someone is practising the same four notes on a horn. Above and below, thirty-eight thousand doors like this one, and behind every one of them somebody deciding what to let slide.',
     entries: ['start', 'fromHive'],
     exits: [
       { id: 'door', to: 'hive', entry: 'fromCell', label: 'Door to the gallery', mode: 'walk', minutes: 0.5 },
@@ -48,11 +47,10 @@ export const PLACES = {
     census: { label: 'residents in Hive 12', value: 38416 },
     crowd: { peak: 60, night: 8, far: 400 },
     ambience: { drone: 0.7, vent: 0.5, crowd: 0.4, reverb: 6, depth: 62 },
-    observe: 'Hive 12, gallery ring at −62. A hundred and nineteen other rings, every one with a railing and a row of doors. ' +
-      'The skylight panel at −20 is a coin of grey light. Below, welding sparks, and then nothing.',
+    observe: 'Hive 12, the gallery ring at −62. A hundred and nineteen other rings, every one with a railing, a row of doors and somebody leaning on the railing. The skylight panel at −20 is a coin of grey light; below −100 there are only welding sparks, and below those, nothing anyone has told you about.',
     entries: ['fromCell', 'fromRow', 'fromLift'],
     exits: [
-      { id: 'toCell', to: 'cell', entry: 'fromHive', label: 'Cell 4417-K', mode: 'walk', minutes: 0.5 },
+      { id: 'toCell', to: 'cell', entry: 'fromHive', label: 'Cell 4417-K', mode: 'walk', minutes: 0.5, requires: 'cellOpen:cell' },
       { id: 'toRow', to: 'tallowRow', entry: 'fromHive', label: 'Out to Tallow Row', mode: 'walk', minutes: 2 },
       { id: 'liftLantern', to: 'lanternGallery', entry: 'fromLift', label: 'Lift to Lantern Close', mode: 'lift', minutes: 4,
         requires: 'home:lanternClose', reason: 'Residence grade B. Levels −53 to −40.' },
@@ -83,8 +81,7 @@ export const PLACES = {
     census: { label: 'on this corridor', value: 212000 },
     crowd: { peak: 420, night: 40, far: 3000 },
     ambience: { drone: 0.6, vent: 0.5, crowd: 0.8, reverb: 2.5, depth: 62 },
-    observe: 'Level −62. Forty levels of cells above this one, eighty below. Tallow Row runs fourteen kilometres ' +
-      'and you know two hundred and forty metres of it: the tap, the cakes, the noodles, the wash-hall, Corvel\'s stool.',
+    observe: 'Level −62. Forty levels of cells above this one, eighty below. Tallow Row runs fourteen kilometres and you know two hundred and forty metres of it: the tap, the cakes, the noodles, the wash-hall, Corvel\'s stool. You could walk the whole Row in three hours and never see the same face twice.',
     entries: ['fromHive', 'fromInfirmary', 'fromJunction'],
     exits: [
       { id: 'toHive', to: 'hive', entry: 'fromRow', label: 'Hive 12', mode: 'walk', minutes: 2 },
@@ -129,8 +126,7 @@ export const PLACES = {
     census: { label: 'waiting in Ostrevane infirmaries', value: 186000 },
     crowd: { peak: 40, night: 6, far: 0 },
     ambience: { drone: 0.3, vent: 0.3, crowd: 0.5, reverb: 1.4, depth: 62 },
-    observe: 'Now serving 4,882. The air in here is the best on the Row and everyone waiting knows it; ' +
-      'nobody hurries to be seen.',
+    observe: 'Now serving 4,882. Forty people on the benches and three curtained bays. The air in here is the best on the Row and everyone waiting knows it; nobody hurries to be seen. Through the glass, the overflow hall sits dark with its chairs stacked, waiting for a worse season.',
     entries: ['fromRow'],
     exits: [
       { id: 'toRow', to: 'tallowRow', entry: 'fromInfirmary', label: 'Back to Tallow Row', mode: 'walk', minutes: 1 },
@@ -150,11 +146,10 @@ export const PLACES = {
     params: { palette: 'ostrevane', cavern: { length: 300, width: 50, height: 30 }, platform: { length: 120, width: 18 },
       belts: [5, 15, 40], crossingLines: 2, carEverySeconds: [20, 40], stops: 140 },
     aq: 45, rushAq: -6, heat: 1.0, dressNorm: 'ostrevane', lightSchedule: 'ostrevane', corridor: true,
-    census: { label: 'through Cantle Junction today', value: 1400000 },
+    census: { label: 'through Cantle Junction today', value: 1400000, flow: true },
     crowd: { peak: 300, night: 30, far: 4000 },
     ambience: { drone: 0.8, vent: 0.4, crowd: 0.9, reverb: 4, depth: 60 },
-    observe: 'The board lists a hundred and forty stops. Five of them are yours. ' +
-      'The rest are names, and a fare, and sometimes just the word PERMIT.',
+    observe: 'Belts at five, fifteen and forty kilometres an hour, and two other lines crossing overhead on bridges. The board lists a hundred and forty stops. Five of them are yours. The rest are names, and a fare, and sometimes just the word PERMIT.',
     entries: ['fromRow', 'fromExchange', 'fromWorks', 'fromTerraces', 'fromKessendine', 'fromSump'],
     exits: [
       { id: 'toRow', to: 'tallowRow', entry: 'fromJunction', label: 'Ramp to Tallow Row', mode: 'walk', minutes: 6 },
@@ -191,8 +186,7 @@ export const PLACES = {
     census: { label: 'tenders at Culture Works No. 3', value: 9600 },
     crowd: { peak: 80, night: 20, far: 600 },
     ambience: { drone: 0.9, vent: 0.8, crowd: 0.5, reverb: 3.5, depth: 71 },
-    observe: 'Vat 2,214 is yours for eight hours. There are rows of them past the steam, and past the rows, ' +
-      'Works No. 4 and No. 5, which are this hall again in a thicker haze.',
+    observe: 'Vat 2,214 is yours for eight hours. There are rows of them past the steam, and past the rows, Works No. 4 and No. 5, which are this hall again in a thicker haze. Every yeast cake on the Row began in a hall like this one, tended by somebody like you.',
     entries: ['fromJunction'],
     exits: [
       { id: 'rideHome', to: 'junction', entry: 'fromWorks', label: 'Ring Line · Cantle Junction', mode: 'express', minutes: 16, fare: 1, stop: 1 },
@@ -220,8 +214,7 @@ export const PLACES = {
     census: { label: 'registered with the Ostrevane Exchange', value: 3900000 },
     crowd: { peak: 220, night: 20, far: 1500 },
     ambience: { drone: 0.5, vent: 0.3, crowd: 0.7, reverb: 3, depth: 55 },
-    observe: 'Clerk, Kessendine Annex · 1 post · 2,906 applicants. The Sector Hall has three storeys of columns ' +
-      'and you have never seen anyone you know go in.',
+    observe: 'Clerk, Kessendine Annex · 1 post · 2,906 applicants. The Sector Hall has three storeys of columns and you have never seen anyone you know go in. Over the colonnade, gravitic taxis cross the sky-bridge at forty credits a ride, quietly, like fish.',
     entries: ['fromJunction', 'fromSpire', 'fromHospital'],
     exits: [
       { id: 'rideHome', to: 'junction', entry: 'fromExchange', label: 'Ring Line · Cantle Junction', mode: 'express', minutes: 10, fare: 1, stop: 1 },
@@ -253,8 +246,7 @@ export const PLACES = {
     census: { label: 'fed from these racks', value: 2300000 },
     crowd: { peak: 50, night: 5, far: 300 },
     ambience: { drone: 0.4, vent: 0.2, crowd: 0.4, reverb: 2, depth: 48 },
-    observe: 'Two kilometres of racks under magenta light, going down in steps. The air tastes of wet leaves. ' +
-      'Your lungs notice before you do.',
+    observe: 'Two kilometres of racks under magenta light, going down in steps. The air tastes of wet leaves; your lungs notice before you do. Two million people eat from these racks, and almost none of them will ever smell them.',
     entries: ['fromJunction'],
     exits: [
       { id: 'rideHome', to: 'junction', entry: 'fromTerraces', label: 'Ring Line · Cantle Junction', mode: 'express', minutes: 22, fare: 2, stop: 1 },
@@ -276,8 +268,7 @@ export const PLACES = {
     census: { label: 'on the heat-sink crews of Ostrevane', value: 64000 },
     crowd: { peak: 12, night: 4, far: 0 },
     ambience: { drone: 1.0, vent: 1.0, crowd: 0.2, reverb: 5, depth: 104 },
-    observe: 'The trench goes down into an orange glow and the heat comes up out of it. ' +
-      'Somewhere under all this the sector gets rid of what it cannot use.',
+    observe: 'The trench goes down into an orange glow and the heat comes up out of it in a shimmer you could lean on. Every warm thing in Ostrevane ends up here in the end: the vats, the panels, the belts, you. Somewhere under all this the sector gets rid of what it cannot use.',
     entries: ['fromJunction'],
     exits: [
       { id: 'freightUp', to: 'junction', entry: 'fromSump', label: 'Freight lift to Cantle Junction', mode: 'freight', minutes: 8 },
@@ -295,11 +286,10 @@ export const PLACES = {
     id: 'kessGate', name: 'Kessendine Gate', sector: 'kessendine', level: -40, district: 'Kessendine Checkpoint',
     builder: 'hall', params: { variant: 'checkpoint', palette: 'kessendine', width: 40, depth: 20 },
     aq: 60, rushAq: 0, heat: 1.0, dressNorm: 'kessendine', lightSchedule: 'kessendine',
-    census: { label: 'Kessendine day permits issued today', value: 41000 },
+    census: { label: 'Kessendine day permits issued today', value: 41000, flow: true },
     crowd: { peak: 90, night: 10, far: 300 },
     ambience: { drone: 0.4, vent: 0.3, crowd: 0.6, reverb: 2.5, depth: 40 },
-    observe: 'Their clocks run three hours ahead of yours. The inspector looks at your collar before your face, ' +
-      'and the mirror by the booth is placed so that you can do the same.',
+    observe: 'Their clocks run three hours ahead of yours and their floor is cleaner than your plates. The inspector looks at your collar before your face, and the mirror by the booth is placed so that you can do the same. Forty-one thousand day permits today; most of them came in collars.',
     entries: ['fromJunction', 'fromConcourse'],
     exits: [
       { id: 'toConcourse', to: 'kessendine', entry: 'fromGate', label: 'Into Kessendine', mode: 'walk', minutes: 2,
@@ -322,8 +312,7 @@ export const PLACES = {
     census: { label: 'in Kessendine', value: 18000000 },
     crowd: { peak: 160, night: 20, far: 1200 },
     ambience: { drone: 0.3, vent: 0.2, crowd: 0.6, reverb: 3, depth: 40 },
-    observe: 'Pale panels, ink-blue banners, plants in boxes that someone is paid to water. ' +
-      'Behind the glass, the records cascade goes up further than you can tilt your head.',
+    observe: 'Pale panels, ink-blue banners, plants in boxes that someone is paid to water. The light is cooler here and people walk at a different speed. Behind the glass the records cascade goes up further than you can tilt your head: every birth, death and tenancy for eleven sectors, filed by hand.',
     entries: ['fromGate'],
     exits: [
       { id: 'toGate', to: 'kessGate', entry: 'fromConcourse', label: 'Back through the gate', mode: 'walk', minutes: 2 },
@@ -350,8 +339,7 @@ export const PLACES = {
     census: { label: 'in the sector below your feet', value: 51000000 },
     crowd: { peak: 30, night: 0, far: 0 },
     ambience: { drone: 0.05, vent: 0.05, crowd: 0.2, reverb: 3, depth: 3 },
-    observe: 'Domes to the horizon, and then the horizon. Up here the sun keeps its own hours, seven ahead of the Row. ' +
-      'Every one of those roofs has a Tallow Row under it.',
+    observe: 'Domes to the horizon, and then the horizon. Up here the sun keeps its own hours, seven ahead of the Row, and the sky does what it likes. That glint to the north-west is the Palatine Reach, 3,140 km. Every one of those roofs has a Tallow Row under it.',
     entries: ['fromLift', 'fromHatch'],
     exits: [
       { id: 'liftDown', to: 'exchange', entry: 'fromSpire', label: 'Lift down to Exchange Plaza', mode: 'lift', minutes: 30 },
@@ -378,7 +366,7 @@ export const PLACES = {
     census: { label: 'Upperside with you right now', value: 1200 },
     crowd: { peak: 0, night: 0, far: 0 },
     ambience: { drone: 0, vent: 0, crowd: 0, reverb: 0.5, depth: 0 },
-    observe: 'Wind. Actual wind, from nowhere in particular, going nowhere you have been told about.',
+    observe: 'Wind. Actual wind, from nowhere in particular, going nowhere you have been told about. The dome skin curves away on every side until it becomes the sky\'s problem. Somewhere below your boots, fifty-one million people are having an ordinary afternoon.',
     entries: ['fromHatch'],
     exits: [
       { id: 'hatchDown', to: 'overlook', entry: 'fromHatch', label: 'Back down the hatch', mode: 'walk', minutes: 2 },
@@ -395,11 +383,11 @@ export const PLACES = {
     census: { label: 'in Lantern Close', value: 9200 },
     crowd: { peak: 30, night: 4, far: 200 },
     ambience: { drone: 0.5, vent: 0.3, crowd: 0.3, reverb: 5, depth: 53 },
-    observe: 'Nine levels up. The railing is polished and the welding sparks are somebody else\'s now.',
+    observe: 'Lantern Close, nine levels up. The railing is polished and the air tastes of nothing at all, which turns out to be the luxury. The welding sparks are somebody else\'s now. Lean out far enough and you can still see the −62 ring.',
     entries: ['fromLift', 'fromCell'],
     exits: [
       { id: 'liftDown', to: 'hive', entry: 'fromLift', label: 'Lift down to −62', mode: 'lift', minutes: 4 },
-      { id: 'toCell', to: 'lanternCell', entry: 'fromGallery', label: 'Your door', mode: 'walk', minutes: 0.5 },
+      { id: 'toCell', to: 'lanternCell', entry: 'fromGallery', label: 'Your door', mode: 'walk', minutes: 0.5, requires: 'cellOpen:lanternCell' },
     ],
     hotspots: [
       { id: 'residentsBoard', label: "Residents' board", actions: ['read:board'] },
@@ -415,7 +403,7 @@ export const PLACES = {
     census: { label: 'in Lantern Close', value: 9200 },
     crowd: { peak: 0, night: 0, far: 0 },
     ambience: { drone: 0.4, vent: 0.4, crowd: 0.1, reverb: 0.25, depth: 53 },
-    observe: 'Two point four by three. A tap of your own that counts every drop and bills you for it.',
+    observe: 'Two point four by three. A tap of your own that counts every drop and bills you for it, a vent that does not rattle, a door nobody coughs through. The same city. A different life, by about forty centimetres a side.',
     entries: ['fromGallery'],
     exits: [
       { id: 'door', to: 'lanternGallery', entry: 'fromCell', label: 'Door to the gallery', mode: 'walk', minutes: 0.5 },
