@@ -356,11 +356,12 @@ export class MapView {
       label(exit.label ?? exit.to ?? exit.id, px, py, locked ? '#f0a090' : '#cfe0f0', sub);
     }
 
-    drawLabels();
-
-    // You.
+    // You: the marker and its 'you' tag are reserved first, so no hotspot label lands on them.
     const p = game.player.position;
     const [px, py] = P(p.x, p.z);
+    placed.push({ x0: px - 12, x1: px + 34, y0: py - 12, y1: py + 20 });
+    drawLabels();
+
     const f = game.cameraRig.forward;
     const [fx, fy] = P(p.x + f.x, p.z + f.z);
     const ang = Math.atan2(fy - py, fx - px);
@@ -418,6 +419,13 @@ export class MapView {
     const shown = Object.values(PLACES).filter((p) => ROUNDS[p.id] && (!p.optional || known[p.id] || p.id === 'lanternGallery'));
     const shownIds = new Set(shown.map((p) => p.id));
 
+    // Everything drawn so far that a place's name must not cover: edge labels, the nodes, stub labels.
+    const taken = shown.map((p) => {
+      const [x, y] = at(p.id);
+      return { x0: x - 9, x1: x + 9, y0: y - 9, y1: y + 9 };
+    });
+    const clear = (box) => !taken.some((r) => box.x0 < r.x1 && box.x1 > r.x0 && box.y0 < r.y1 && box.y1 > r.y0);
+
     // Edges (one per pair), dashed where a requirement bars the way today.
     const done = new Set();
     for (const place of shown) {
@@ -449,6 +457,7 @@ export class MapView {
         const text = `${exit.minutes ?? '?'} min${exit.fare ? ` · ${exit.fare} cr` : ''}`;
         g.font = `10px ${MONO}`;
         const tw = g.measureText(text).width + 8;
+        taken.push({ x0: mx - tw / 2, x1: mx + tw / 2, y0: my - 15, y1: my + 10 });
         g.fillStyle = 'rgba(10,11,12,0.85)';
         g.fillRect(mx - tw / 2, my - 15, tw, 25);
         g.fillStyle = ok ? DIM : '#e08a78';
@@ -480,6 +489,9 @@ export class MapView {
         g.font = `9.5px ${MONO}`;
         g.fillStyle = '#c98070';
         g.textAlign = bx < ax ? 'right' : 'left';
+        const stubWidth = g.measureText(exit.label ?? exit.id).width;
+        const sx = bx + (bx < ax ? -6 - stubWidth : 6);
+        taken.push({ x0: sx, x1: sx + stubWidth, y0: by - 7, y1: by + 5 });
         g.fillText(exit.label ?? exit.id, bx + (bx < ax ? -6 : 6), by + 3);
         g.textAlign = 'left';
       });
@@ -505,14 +517,30 @@ export class MapView {
       g.fill();
       g.stroke();
       g.font = `600 12px ${SANS}`;
-      g.fillStyle = visited || isHere ? INK : DIM;
       const name = visited || isHere ? place.name : `${place.name}?`;
+      const lv = `Lv ${levelText(place.level ?? 0)}`;
+      const nameW = g.measureText(name).width;
+      g.font = `10px ${MONO}`;
+      const lvW = g.measureText(lv).width;
+      // The name and its level as one block: above, below, right, left, then further out, whichever is clear.
+      const bw = Math.max(nameW, lvW) + 4;
       const below = ['infirmary', 'vatWorks', 'sump', 'terraces'].includes(place.id);
+      const spots = [[0, -34], [0, 14], [12 + bw / 2, -10], [-12 - bw / 2, -10], [0, -48], [0, 28], [20 + bw / 2, -22], [-20 - bw / 2, -22], [20 + bw / 2, 4], [-20 - bw / 2, 4]];
+      if (below) spots.unshift(spots.splice(1, 1)[0]);
+      const boxAt = ([dx, dy]) => ({ x0: x + dx - bw / 2, x1: x + dx + bw / 2, y0: y + dy - 2, y1: y + dy + 25 });
+      const spot = spots.find((s) => clear(boxAt(s)) && x + s[0] - bw / 2 > 2 && x + s[0] + bw / 2 < w - 2) ?? spots[0];
+      const box = boxAt(spot);
+      taken.push(box);
+      const cx = x + spot[0];
       g.textAlign = 'center';
-      g.fillText(name, x, below ? y + 24 : y - 16);
+      g.fillStyle = 'rgba(10,11,12,0.55)';
+      g.fillRect(box.x0, box.y0, bw, 27);
+      g.font = `600 12px ${SANS}`;
+      g.fillStyle = visited || isHere ? INK : DIM;
+      g.fillText(name, cx, box.y0 + 12);
       g.font = `10px ${MONO}`;
       g.fillStyle = DIM;
-      g.fillText(`Lv ${levelText(place.level ?? 0)}`, x, below ? y + 36 : y - 28 + 0);
+      g.fillText(lv, cx, box.y0 + 24);
       g.textAlign = 'left';
     }
 

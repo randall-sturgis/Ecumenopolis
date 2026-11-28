@@ -9,7 +9,7 @@ import { NPCS as N, JOBS as J, CARDS as C, CLOTHING, NEEDS, TIME } from '../conf
 import { clamp } from '../core/math.js';
 import { chance, randInt } from '../core/rng.js';
 import { dayOf, hourOf, localHour, localWeekday, weekdayIndex, sixdayOf } from './clock.js';
-import { earn, totalDebt } from './economy.js';
+import { earn, totalDebt, toTenths } from './economy.js';
 import { presentable } from './clothing.js';
 import { dealCard, queueCard, logEvent, coughing } from './cards.js';
 
@@ -113,7 +113,7 @@ const SITUATIONS = {
   hungry: (s) => s.needs.food < NEEDS.food.perfBelow,
   tired: (s) => s.needs.sleep < NEEDS.sleep.slowBelow,
   debt: (s) => Boolean(s.debts.lender?.amount),
-  rich: (s) => s.credits >= 1500,
+  rich: (s) => s.credits >= toTenths(150),
   restday: (s) => weekdayIndex(s.t) === TIME.restday,
   skySeen: (s) => Boolean(s.goals.seeTheSky?.done),
   yeastSoon: (s) => regard(s, 'brannoch') >= N.thresholds[1] && upcoming(s).some((e) => e.id === 'yeastShock'),
@@ -215,7 +215,7 @@ export function talkOptions(state, npcId) {
   const rec = state.npcs[npcId] ?? { flags: {} };
   const day = dayOf(state.t);
   const line = sayLine(state, npcId, lineFor(state, npcId));
-  const options = [{ opt: 'chat', label: `Talk to ${npc.short}`, costCr: 0, minutes: 0, enabled: true }];
+  const options = [{ opt: 'chat', label: `Talk to ${npc.short.replace(/^The /, 'the ')}`, costCr: 0, minutes: 0, enabled: true }]; // 'the inspector' mid-sentence
   const add = (o) => options.push({ costCr: 0, minutes: 0, enabled: true, ...o });
   switch (npcId) {
     case 'odile': {
@@ -351,7 +351,11 @@ export function stepNpcs(state, prevT) {
       if (chance(state, N.odile.repayChance)) {
         const got = earn(state, N.odile.borrowCr, 'Odile repays');
         if (got) events.push({ type: 'money', delta: got, reason: 'Odile repays' });
-        events.push(logEvent(state, 'Two credits in a twist of paper, pushed under your door. On the paper, in Odile\'s neat hand: "Quinday, as promised. More or less."', 'good'));
+        // Under the door of the cell next to hers; if you no longer live there, she finds you instead.
+        const door = state.housing.home === 'cell' && ['housed', 'arrears', 'notice'].includes(state.housing.status);
+        events.push(logEvent(state, door
+          ? 'Two credits in a twist of paper, pushed under your door. On the paper, in Odile\'s neat hand: "As promised. More or less."'
+          : 'Odile finds you on the well stair and presses two credits in a twist of paper into your hand. "As promised," she says. "More or less."', 'good'));
       } else {
         changeRegard(state, 'odile', 2);
         events.push(logEvent(state, 'Odile does not mention the two credits. Neither do you. She mends a button on your sleeve without being asked, which is perhaps the same thing.', 'thought'));
@@ -364,7 +368,12 @@ export function stepNpcs(state, prevT) {
   if (free && placeId === 'hive' && weekdayIndex(t) === TIME.restday && hourOf(t) >= 8 && hourOf(t) < 12 &&
       isPresent(state, 'hollis') && hollis.flags.signSixday !== sixdayOf(t)) {
     hollis.flags.signSixday = sixdayOf(t);
-    events.push(...dealCard(state, 'hollisSign', 'npc'));
+    // The sixday's comings and goings, which (on Hive 12's sign) always come out level.
+    const births = randInt(state, 2, 5);
+    const arrivals = randInt(state, 0, 3);
+    const deaths = randInt(state, 1, Math.min(3, births + arrivals));
+    const departures = births + arrivals - deaths;
+    events.push(...dealCard(state, `hollisSign:${births}:${arrivals}:${deaths}:${departures}`, 'npc'));
   }
 
   // Brannoch warns you a day early that yeast is going up (regard ≥ 60), the first time you pass.
@@ -385,7 +394,10 @@ export function stepNpcs(state, prevT) {
     corvel.flags.backCardShown = true;
     events.push(...dealCard(state, state.flags.corvelVisited ? 'corvelBackVisited' : 'corvelBack', 'npc'));
   }
-  if (corvel.regard >= N.corvel.ventRegard && !state.flags.ventFixed && crossed(prevT, t, 19)) {
+  // He comes by of an evening while you are home in the hive cell, and only when he is up and about.
+  const inCell = state.housing.home === 'cell' && placeId === 'cell' && ['housed', 'arrears', 'notice'].includes(state.housing.status);
+  if (corvel.regard >= N.corvel.ventRegard && !state.flags.ventFixed && inCell && !isAway(state, 'corvel') &&
+      hourOf(t) >= 19 && hourOf(t) < 23) {
     state.flags.ventFixed = true;
     events.push(logEvent(state, CORVEL_VENT, 'good'));
   }
@@ -395,9 +407,10 @@ export function stepNpcs(state, prevT) {
   // Your sister writes from Brackwater every two or three sixdays, once you are known to be managing.
   if (state.world.letterDueDay == null) state.world.letterDueDay = 8 + randInt(state, 0, 4);
   if (free && day >= state.world.letterDueDay && (placeId === state.housing.home || placeId === 'cell') &&
-      (state.credits >= 300 || state.job.id === 'clerk' || state.housing.home === 'lanternCell')) {
+      (state.credits >= toTenths(C.sisterLetter.managingCr) || state.job.id === 'clerk' || state.housing.home === 'lanternCell')) {
     const ids = ['sisterLetter1', 'sisterLetter2', 'sisterLetter3'];
-    const id = ids[state.world.letterIndex % ids.length];
+    let id = ids[state.world.letterIndex % ids.length];
+    if (id === 'sisterLetter3' && state.job.id !== 'clerk') id = 'sisterLetter3Managing'; // the desk is a clerk's
     state.world.letterIndex += 1;
     const [a, b] = C.sisterLetter.everySixdays;
     state.world.letterDueDay = day + randInt(state, a * 6, b * 6);

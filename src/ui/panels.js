@@ -1,6 +1,6 @@
 // Owner: P7 — the big panels (§3): Tab pockets, T tally, L ledger, J journal, N news. One is open at a time; the
 // clock waits while it is. Content comes from select.* and the plain state; actions run through the SimDriver.
-import { select, listActions } from '../sim/index.js';
+import { select, listActions, hasAddress } from '../sim/index.js';
 import { NEEDS, HOUSING, TIME } from '../config.js';
 import { cr, clock, dateLine, dur, big } from '../core/format.js';
 import { clamp } from '../core/math.js';
@@ -28,7 +28,7 @@ const TENDING = {
   air: 'A mask (F) with a cartridge in it; the oxygen booth at the Breath of Kell (3 cr); time in good air: the infirmary, the Exchange, the Terraces, the Overlook.',
   water: 'The Tally card allows 4 L a day at the tap gallery. Carry the flask. Sealed water is safe and dear; the grey tap is free and is not.',
   food: 'Stalls, Pell’s counter, the works canteen; the dole bar at the Provision Hall, 16–19. Vary it: yeast, algae, greens, protein.',
-  shelter: 'Rent and air levy, 66 cr by Restday 12:00, at the steward’s office or the cell terminal.',
+  shelter: 'Rent and air levy, due each Restday 12:00, at the steward’s office or the cell terminal.',
   sleep: 'R: the bunk, a sleep-hall cot (3 cr) or a bench. The hour you go to bed sets tomorrow.',
   clothing: 'The wash-hall (2 cr, 45 min), the tap-gallery trough (2 L of allotment), a mending kit, or Odile.',
   employment: 'Clock in by the shift start, fed and rested. Without a post: report to the Exchange once a day.',
@@ -280,7 +280,7 @@ export class Panels {
     const left = section('Wearing', `${wornHtml}${presentableHtml}${mendHtml}`)
       + section('Water', flaskHtml)
       + section('Breath', maskHtml);
-    const right = section('In your pockets', `${itemRows || '<p class="muted">Lint, a Tally card, the key to 4417-K.</p>'}${uses.length ? `<div class="uses">${uses.map((u) => `<div>${esc(u)}</div>`).join('')}</div>` : ''}`)
+    const right = section('In your pockets', `${itemRows || `<p class="muted">Lint, a Tally card${state.housing?.home === 'lanternCell' ? ', the key to 0212-C' : state.housing?.home ? ', the key to 4417-K' : ''}.</p>`}${uses.length ? `<div class="uses">${uses.map((u) => `<div>${esc(u)}</div>`).join('')}</div>` : ''}`)
       + (carried.length ? section('Carried clothes', carried.map((g) => garmentRow(g, 'carried')).join('')) : '')
       + this.#shelfHtml(state, atHome, options);
     return [`<div class="cols">${`<div class="col">${left}</div><div class="col">${right}</div>`}</div>`,
@@ -434,10 +434,12 @@ export class Panels {
     if (hospital >= 1500 && collapses.length) out.push('The hospital debt is past 150 cr. Another collapse would be the last one.');
     else if (hospital >= 1000) out.push('The hospital debt is climbing toward 150 cr. Past that, a collapse is not survivable on paper.');
     if (recent >= 2) out.push(`Two collapses in twelve days. A third would be the end of it.`);
-    else if (recent === 1) out.push('You collapsed once already this fortnight. The body keeps count.');
+    else if (recent === 1) out.push('You collapsed once already in the last twelve days. The body keeps count.');
     const debt = safe(() => select.money(state)?.debt, 0) ?? 0;
-    if (state.housing?.status !== 'housed' && debt > 2000) out.push('Unhoused and more than 200 cr in debt. Six mornings of this and the Emigration Bureau will settle it for you.');
-    else if (state.housing?.status !== 'housed') out.push('No paid-up address. The Exchange offers only day labour to people without one.');
+    // The sim's own test (rent in arrears or under notice is still an address; a sealed door is not).
+    const unhoused = !safe(() => hasAddress(state), true);
+    if (unhoused && debt > 2000) out.push('Unhoused and more than 200 cr in debt. Six mornings of this and the Emigration Bureau will settle it for you.');
+    else if (unhoused) out.push('No address the Exchange will accept. It offers only day labour to people without one.');
     return out.length ? `<div class="warnings">${out.map((w) => `<p>${esc(w)}</p>`).join('')}</div>` : '';
   }
 

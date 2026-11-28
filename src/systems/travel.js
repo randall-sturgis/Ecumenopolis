@@ -81,12 +81,7 @@ export class Travel {
     } catch {
       r = null;
     }
-    return (r?.exits ?? []).map(({ placeId, exitId }) => {
-      const exit = PLACES[placeId]?.exits?.find((e) => e.id === exitId) ?? {};
-      const mode = exit.mode ?? 'walk';
-      const verb = mode === 'express' ? 'Ring Line to' : mode === 'lift' ? 'Lift to' : mode === 'freight' ? 'Freight lift to' : 'Walk to';
-      return { placeId, to: exit.to, mode, minutes: exit.minutes ?? 0, label: `${verb} ${PLACES[exit.to]?.name ?? exit.to}` };
-    });
+    return montageLegs(r?.exits ?? []);
   }
 
   /** Habit travel (H): the whole known route to `toPlaceId` as one skip, shown as a short montage. */
@@ -112,6 +107,45 @@ export class Travel {
     if (game.sim?.busy) {
       game.ride.play({ from: def.id, to: toPlaceId, mode: 'montage', legs, seconds });
       game.ui.fadeIn(0.25);
+    }
+    return true;
+  }
+
+  /**
+   * Pick up a trip that a save was taken in the middle of (sim.busy is `travel` or `travel:habit`): play the rest
+   * of it the way it was being played — the ride scene or the habit montage, or the fade for a walking exit — at
+   * the trip's own pace, rather than leaving the player standing in the departure place under the skip overlay.
+   * The sim's `arrive` event ends it as usual. Returns true if it took over (Save.load then skips enterSkip).
+   */
+  resume(busy = this.game.sim?.busy) {
+    const { game } = this;
+    const state = game.sim;
+    if (!state || !busy || (busy.actionId !== 'travel' && busy.actionId !== 'travel:habit')) return false;
+    const ctx = busy.ctx ?? {};
+    const from = ctx.placeId ?? state.location?.placeId ?? game.def?.id;
+    const span = Math.max(busy.untilH - busy.startH, 1e-6);
+    const left = Math.max(busy.untilH - state.t, 0);
+    const habit = busy.actionId === 'travel:habit';
+    const exit = habit ? null : (PLACES[from]?.exits ?? []).find((e) => e.id === ctx.exitId);
+    const to = habit ? ctx.to ?? ctx.toPlaceId : exit?.to;
+    if (!to) return false;
+    const mode = habit ? 'montage' : exit.mode ?? 'walk';
+    const full = habit ? TIME.habitSeconds : mode === 'walk' ? TIME.fadeSeconds : TIME.rideSeconds?.[mode] ?? TIME.rideSeconds?.lift ?? 10;
+    const seconds = Math.max(0.5, (full * left) / span);
+    this.moving = true;
+    this.trip = { from, to, mode: habit ? 'habit' : mode, exitId: exit?.id };
+    game.ui.closePanels();
+    game.ui.hideObserve?.();
+    game.bus.emit('ride:start', { from, to, mode: habit ? 'habit' : mode });
+    game.driver.enterSkip({ activity: busy.activity, label: busy.label, mode: 'riding', rate: left / seconds });
+    if (mode === 'walk') {
+      game.ui.fadeOut(0.01, PLACES[to]?.name ?? '');
+    } else {
+      const edges = state.known?.edges ?? {};
+      const known = habit || Boolean(edges[`${from}>${exit.id}`]) || (PLACES[to]?.exits ?? []).some((e) => e.to === from && edges[`${to}>${e.id}`]);
+      const legs = habit ? montageLegs(ctx.legs ?? []) : null;
+      game.ride.play({ from, to, exit, seconds: full, hollow: Boolean(exit?.hollow), mode, skippable: known, legs });
+      game.ui.fadeIn(RIDE_FADE_IN);
     }
     return true;
   }
@@ -154,4 +188,14 @@ export class Travel {
     await game.ui.fadeIn(FADE_IN);
     game.bus.emit('ride:end', {});
   }
+}
+
+/** Habit-montage legs from route legs ({ placeId, exitId }): [{ placeId, to, mode, minutes, label }]. */
+function montageLegs(exits) {
+  return exits.map(({ placeId, exitId }) => {
+    const exit = PLACES[placeId]?.exits?.find((e) => e.id === exitId) ?? {};
+    const mode = exit.mode ?? 'walk';
+    const verb = mode === 'express' ? 'Ring Line to' : mode === 'lift' ? 'Lift to' : mode === 'freight' ? 'Freight lift to' : 'Walk to';
+    return { placeId, to: exit.to, mode, minutes: exit.minutes ?? 0, label: `${verb} ${PLACES[exit.to]?.name ?? exit.to}` };
+  });
 }

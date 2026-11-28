@@ -148,7 +148,10 @@ register({
     if (ctx.alarm) return true;
     const bed = bedFor(state, ctx);
     const placeId = here(state, ctx);
-    if (!bed) return HOME_BEDS.includes(placeId) ? 'This is not your bunk any more.' : 'Nowhere to lie down here.';
+    if (!bed) {
+      if (!HOME_BEDS.includes(placeId)) return 'Nowhere to lie down here.';
+      return placeId === 'cell' || state.flags?.livedLantern ? 'This is not your bunk any more.' : 'This is not your bunk.';
+    }
     if (HOME_BEDS.includes(bed)) {
       if (placeId !== bed) return 'Not here.';
       if (!cellOpen(state)) return 'The door is sealed. Your bunk is on the other side of it.';

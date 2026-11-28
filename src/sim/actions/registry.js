@@ -127,7 +127,8 @@ export function checkRequirement(state, reqId, ctx = {}) {
     case 'cellOpen': {
       // 'cellOpen' or 'cellOpen:<homeId>': your own door opens while the tenancy stands (housed/arrears/notice).
       const h = state.housing;
-      if (a && h.home && h.home !== a) return 'Not your door any more.';
+      // 'any more' only for a door that was once yours (the start cell always was; Lantern Close once you moved).
+      if (a && h.home !== a && (h.home || a === 'lanternCell')) return a === 'cell' || state.flags?.livedLantern ? 'Not your door any more.' : 'Not your door.';
       return (['housed', 'arrears', 'notice'].includes(h.status) && (!a || h.home === a)) || 'The door is sealed. Notice of Removal, Hive 12 Steward.';
     }
     case 'certificate':
@@ -256,9 +257,13 @@ export function perform(state, actionId, ctx = {}) {
 
   // Charge the listed cost.
   const cost = valueOf(def.costCr, state, fullCtx) ?? 0;
+  let paidTenths = 0;
   if (cost > 0 && !def.selfCharge && !result.charged) {
     const reasonText = labelOf(def, state, fullCtx);
-    if (spend(state, cost, reasonText)) result.events.push({ type: 'money', delta: -toTenths(cost), reason: reasonText });
+    if (spend(state, cost, reasonText)) {
+      paidTenths = toTenths(cost);
+      result.events.push({ type: 'money', delta: -paidTenths, reason: reasonText });
+    }
   }
 
   if (raw.minutes === undefined) result.minutes = valueOf(def.minutes, state, fullCtx) ?? 0;
@@ -274,6 +279,8 @@ export function perform(state, actionId, ctx = {}) {
       activity,
       label: result.label ?? labelOf(def, state, fullCtx),
     };
+    // What was paid up front for a service that only arrives at completion: busy:abandon hands it back.
+    if (def.refundOnAbandon && paidTenths > 0) state.busy.paidTenths = paidTenths;
     result.activity = activity;
     result.busy = true;
   }

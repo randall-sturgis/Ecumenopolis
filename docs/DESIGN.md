@@ -22,7 +22,7 @@ files. If something here is ambiguous, pick the reading that keeps module bounda
   Randomness comes only from `core/rng.js` driven by `state.rng`. `test/purity.test.js` enforces this.
 - **Dev server**: port 5175 (`server: { port: 5175, strictPort: true }`). Vitest runs with
   `environment: 'node'`, and tests live in `test/`.
-- **Save**: localStorage key `ecumenopolis.save.v1`.
+- **Save**: localStorage key `ecumenopolis.save.v1`, plus the dawn slot `ecumenopolis.dawn.v1` (§11.10).
 - **Console debug object**: `window.ecu` (§13).
 - **Originality.** The planet is called Trantor, and generic setting words are allowed: Empire, Emperor,
   dome, Upperside, expressway, gravitic lift, sector, heat sink, yeast. Every other proper noun must be
@@ -62,11 +62,12 @@ of it is remarkable, and that is the point.
 **Minute to minute (free roam).** You walk third-person through one small, dense 3D *place* at a time:
 the cell, the hive well, Tallow Row, the junction, the vat hall. Hotspots show a prompt. **E** opens a
 short menu in which every option shows its price, time and effect, for example
-`Yeast cake · 1.5 cr · 5 min · Food +18`. Pick with **1–9**. Instant actions apply at once. Timed actions
-(a queue, a shift, sleep, the wash-hall, travel) become a **time skip**: the clock spins, bars move, and
-the player is posed in the scene (in the queue line, on the bunk, at the vat). Skips can be interrupted
-by **cards**, which are short choices. The free-roam clock runs at 1 game-minute per real second and
-pauses while a panel or menu is open.
+`Yeast cake · 1.5 cr · 5 min · Food +18`. Pick with **1–9** (**0** for a tenth row). Instant actions apply
+at once. Timed actions (a queue, a shift, sleep, the wash-hall, travel) become a **time skip**: the clock
+spins, bars move, and the player is posed in the scene (in the queue line, on the bunk, at the vat). Skips
+can be interrupted by **cards**, which are short choices. The free-roam clock runs at 1 game minute per
+real second while you stand, and at 1 game minute per 20 real seconds while you walk, hurry or ride a
+slidewalk (§4 Pace). It pauses while a panel or menu is open.
 
 **The day.** A vat tender's day runs like this:
 
@@ -108,8 +109,8 @@ and a short montage. This is the cure for repetition. There is no other macro sy
 | W A S D | walk (Shift: hurry, ×1.6 speed, sleep drains ×1.3) |
 | Mouse drag / arrow keys | look; wheel zooms (1.6–7 m) |
 | E | use the hotspot or exit in front of you (opens its menu) |
-| 1–9 / click | choose a menu option or card choice |
-| Enter / Space | confirm a card |
+| 1–9, 0 / click | choose a menu option or card choice (0 is the tenth row; shop menus run to ten) |
+| Enter / Space | press a card's button when it has exactly one enabled choice; on a card with several, it only flashes "Choose 1 or 2, or click." so it never picks the first (often risky) choice for you. In menus, ↑ ↓ and Enter also choose |
 | Q | **Observe**: the camera cranes to the place's vantage point and Teo's note plus the census numbers appear |
 | V | toggle first-person gaze (look only, no movement) |
 | F | mask on or off |
@@ -122,18 +123,37 @@ and a short montage. This is the cure for repetition. There is no other macro sy
 | J | journal: things on my mind (arcs), milestones, people you know, life stats |
 | N | news: Imperial wire, sector bulletin, row noticeboard |
 | M | map (wheel or + / − moves through the 5 zoom levels) |
-| Esc | close, or pause (save now, sound on/off, begin a new life) |
+| Esc | close; while skipping, give up a queue, wait or sit; else pause (save now, sound on/off, detail high/low, begin a new life). "Begin a new life" from the pause menu or the title asks **"Begin again?"** first when a living save exists (name, date, days in, credits; "Keep this life" or "Begin a new life"), because the new life's first save writes over it |
 
-**Camera** (`player/cameraRig.js`). Third-person follow, FOV 62, near plane 0.15. Default distance
-3.2 m and height 1.7 m, with a slight *upward* tilt so ceilings and upper galleries stay in frame.
-Pitch runs from −60° to +80° so you can look straight up a light well. A spring arm is clamped against
-`view.walk.blocks` and `view.walk.ceilingY`. Each PlaceView supplies camera limits: the cell forces a
-fixed high corner view, and wells and the Overlook open up the pitch range. Scripted rigs:
+**Camera** (`player/cameraRig.js`, `player/cameraCollider.js`). Third-person follow, FOV 62, near plane
+0.15. Default distance 3.2 m and height 1.7 m, with a slight *upward* tilt so ceilings and upper galleries
+stay in frame. Pitch runs from −60° to +80° so you can look straight up a light well.
+
+- **Spring arm.** The arm (and the over-the-shoulder pivot) is held inside `view.walk.rects` (with a
+  0.4 m margin; floor `blocks` are ignored) and below `view.walk.ceilingY`, and is raycast against the
+  place's solid geometry by `cameraCollider.js`: once per PlaceView, the opaque triangles near anywhere
+  walkable (up to 9 m beyond the walk rects and 12 m above the floor) are copied to world space and
+  binned on a 1.5 m x/z grid. Additive glows, depth-less cards, near-invisible transparents and meshes
+  tagged `userData.cameraIgnore` are skipped. Each frame the arm stops 0.24 m short of the first hit, so
+  walls, vats, awnings and glass stop the camera whether or not they are in the walk data. Walls pull the
+  arm in at once; it eases back out.
+- **Zoom preference.** The wheel sets the player's preferred distance, which is kept across places: each
+  place clamps it to its own `min`/`max` and never overwrites it.
+- **Body hiding.** When the camera ends up within 0.5 m of the head (or, in a fixed-corner place, Teo
+  walks within 0.85 m of the eye), the body is hidden for that frame rather than filling the screen.
+- **Per-place limits.** Each PlaceView supplies `camera` limits. `minPitch`/`maxPitch` are radians, but
+  a value past ±π is read as degrees. A `fixed: { pos, look, fov? }` view replaces the follow camera
+  (drag still turns it ±22°); its `fov` is used while in that view. The cell's fixed camera sits in the
+  high back corner over the terminal, looking toward the door, with a 92° lens. Wells and the Overlook
+  open up the pitch range.
+
+Scripted rigs:
 
 - **Time skip**: a slow orbit around the posed player.
 - **Lift ride**: an orbit around the open lift disc.
 - **Expressway ride**: seated, free look in a ±120° cone.
-- **Observe**: crane to `view.vantage` over 1.5 s.
+- **Observe**: crane to `view.vantage` over 1.5 s. In the cell the vantage is the high corner over the
+  door, looking back in at the terminal, the vent and the bunk.
 
 There is no pointer lock, so DOM panels stay clickable. Head-bob and sway kick in when sleep is below 30.
 
@@ -142,10 +162,17 @@ There is no pointer lock, so DOM panels stay clickable. Head-bob and sway kick i
 - 8 need bars on the left. A bar pulses below its warning threshold, and hovering it shows a plain-words
   reason.
 - Clock, weekday and light phase at the top centre, e.g. `Sixday 31 · Triday 14:20 · Daybright`.
-- Credits, and the next obligation (`Shift 06:30 · in 0h50`, `Rent · Restday 12:00 · 66 cr`).
+- Credits, and the next obligation (`Shift 06:30 · in 0h50`, `Rent · Restday 12:00 · 66 cr`). Between
+  the bell and the end of the 2 h late window it reads `Late for shift 06:30 · clock in by 08:30`.
 - A location and census strip at the top right:
   `Tallow Row · Lv −62 · Air C 48 · 212,000 on this corridor · Trantor 41,206,113,904`. The planet figure
-  ticks upward.
+  ticks upward. During a ride, fade or habit montage the strip shows the trip instead:
+  `Ring Line · Cantle Junction → Exchange Plaza` (plus `· Lv a → b` when the level changes; `Lift`,
+  `Freight lift`, `On foot`, `By habit` for the other modes) and the minutes still to go.
+- A context key strip: `E use`, then `F mask on/off` only when you own a mask and it is on or the air here
+  is grade D or E (highlighted when you should put it on and have a cartridge), `H by habit` only when a
+  known route leaves this place, then `R Z Q Tab T L J N M Esc`. During a skippable ride it shows only
+  `E skip the ride`.
 - Message log, toasts, the interaction prompt line, and the card overlay.
 - A compass of signage instead of a minimap, e.g. `Junction → 180 m`.
 
@@ -169,7 +196,8 @@ The game starts on **day 1, Primday, 05:30**, in the cell.
 
 | Mode | Rate |
 | --- | --- |
-| free roam | `realSecondsPerGameHour: 60` (1 game minute per real second); paused while panels or menus are open |
+| free roam, standing | `realSecondsPerGameHour: 60` (1 game minute per real second); paused while panels or menus are open |
+| free roam, walking | `walkRealSecondsPerGameHour: 1200` (1 game minute per 20 real seconds) while walking, hurrying or riding a slidewalk, so crossing a place costs about its exits' listed minutes and the 05:30 → 06:30 morning fits on foot |
 | skip: queue / wait / wash / class | `skipRates.default: 0.35` game hours per real second |
 | skip: sleep | `skipRates.sleep: 0.9` (8 h ≈ 9 s) |
 | skip: shift | `skipRates.shift: 0.5` (8 h ≈ 16 s, plus cards) |
@@ -392,7 +420,7 @@ an address the Exchange accepts, and sleep quality 1.0.
 | Status | When |
 | --- | --- |
 | `housed` | rent is paid past the due time |
-| `arrears` | from the due time, unpaid; a 6 cr late fee is added at once; grace runs until Duoday 20:00 |
+| `arrears` | from the due time, unpaid; a 6 cr late fee is added at once (once per lapse, `lateFeeCharged`); grace runs until the next Duoday 20:00 |
 | `notice` | from Duoday 20:00: a Notice of Removal is posted on the door and Hollis Vane comes by |
 | `lockedOut` | from Quartday 08:00: the door is sealed; belongings on the shelf and spare outfits go to the steward's hold |
 | `evicted` | after one more full sixday unpaid: the hold contents are sold to cover debt |
@@ -410,7 +438,13 @@ worry).
 
 - `rent:pay` and `rent:prepay` (up to 2 sixdays ahead) at the steward's office or the cell terminal.
   Arrears can be paid only at the steward's office.
-- `rent:grace`: once per sixday, if Hollis's regard is ≥ 60, extends the current due time by 24 h.
+- `rent:grace` (steward's office): once per sixday, if Hollis's regard is ≥ 60, extends the current due
+  time by 24 h (`graceForH`; `paidUntilH` is unchanged). It can be asked within 48 h of the due time, or
+  in `arrears` or `notice`, but not once the extended time (`paidUntilH` + 24 h) has already passed
+  ("Hollis wants the arrears, not promises"), and only once per due time. Granted in arrears or under
+  notice, it returns you to `housed` until the new due time. A late fee already charged stays owing and
+  is collected with the next `rent:pay` (the menu shows "with the 6 cr late fee"); moving to Lantern Close
+  keeps it owing too.
 - `hold:reclaim`.
 - `home:lantern` (§9).
 
@@ -535,7 +569,9 @@ treats an idle, unregistered resident as a vagrant. The HUD label switches betwe
   from the shift) and an advance with no fee. After 3 sixdays at ≥ 80 you are promoted to **lead
   tender** (+6 cr per shift).
 - **Standing < 15**: a final warning card.
-- **Standing 0**: dismissed. The current shift is paid, and registration starts at 60.
+- **Standing 0** (from any source: lateness, absence, a card): dismissed, and registration starts at 60.
+  Off shift this happens on the next sim step. On shift the shift is flagged `dismissAtEnd` and runs on:
+  at its end it is paid as usual, standing stays at 0 (no performance gain), and the dismissal follows.
 
 **Unemployed.** Registration starts at 60, loses 10 per day, and gains 40 per day you report to the
 Exchange (`exchange:report`, once per day). At 0: a vagrancy notice, a 20 cr fine, loss of the dole, and
@@ -691,7 +727,10 @@ the only way to read a price.
 ### 6.5 Debt (`state.debts`)
 
 - **Sallow Fen, the lender** (Tallow Row): `lender:borrow` gives 30 now and records 36 owed, due in
-  6 days. If it is unpaid on the due date, it rolls over at +20%. At most 90 can be outstanding.
+  6 days. Fen's book keeps each loan on its own line (`lender.loans[] = { amount, dueH }`), so a second
+  loan has its own six days. A line unpaid on its due date rolls over at +20% and is due again in 6 days;
+  lines not yet due are untouched. Repayments clear the earliest-due line first. `lender.amount` is the
+  total and `lender.dueH` the earliest due line (what the ledger and UI show). At most 90 can be outstanding.
 - **Hospital debt**: no interest. Pay it at the hospital desk, or have 25% of each wage garnished
   automatically while any is owed.
 - **Foreman's advance**: 20 cr now, deducted from the next shift's pay, plus a 2 cr fee (waived at
@@ -750,7 +789,9 @@ planet roughly 64,000 km around. Each place below lists its id, name, builder, d
 #### 1. `cell`: Cell 4417-K, Hive 12, Level −62
 
 - **Builder** `cell`. Interior 1.8 × 2.4 × 2.3 m. AQ 60 (40 if the levy is unpaid). The camera is fixed
-  in the high corner.
+  in the high back corner over the terminal, looking toward the door, with a 92° lens (§3); the door's
+  status light is repeated by the terminal so it stays in view. Observe cranes to the corner over the
+  door and looks back in.
 - **Hotspots:**
   - `bunk` → `sleep`
   - `shelf` → `shelf:open` (Tab pockets with the shelf column), `eat`
@@ -1059,14 +1100,40 @@ Named NPCs are drawn by `npcActors.js` with a distinct palette and a nameplate w
 All cards share one data format (`data/cards.js`) and are applied by `sim/cards.js`:
 
 ```js
-{ id: 'stickyValve', pool: 'shift' | 'queue' | 'moment' | 'npc', weight: 1,
-  when: { places?: [...], jobs?: [...], minDay?: n, needBelow?: { air: 40 }, flags?: {...}, hours?: [a,b] },
+{ id: 'stickyValve', pool: 'shift' | 'queue' | 'moment' | 'npc', weight: 1, kind?: 'kind'|'unkind'|'plain',
+  when: { places?: [...], jobs?: [...], minDay?: n, needBelow?: { air: 40 }, flags?: {...}, hours?: [a,b],
+          home?: 'cell'|'lanternCell', masked?: true, items?: ['yeastCake'], shiftPhase?: 'mid'|'late', … },
+  once?: true, cooldownDays?: n,
   title: 'A valve sticks', text: '…',
   choices: [
     { label: 'Free it yourself', effects: { standing: +3, chance: { p: 0.15, effects: { condition: 'injury'... } } } },
     { label: 'Call the foreman', effects: {} },
   ] }
 ```
+
+The full `when` list is in the header of `data/cards.js` and is checked by `cards.eligible`. Besides the
+keys above it has `maxDay`, `needAbove`, `notFlags`, `weekdays`, `regard`, `regardBelow`, `housed`,
+`homeless`, `hotspots`, `actions`, `condition`, `credits` and `coughing`. The newer conditions keep a
+card's text true to the moment:
+
+- `home`: you live there, i.e. `housing.home` matches and the status is `housed`, `arrears` or `notice`
+  (e.g. noise through the wall only for hive-cell tenants).
+- `masked`: you own a mask and it is on.
+- `items`: you carry at least one of the listed items.
+- `shiftPhase`: `'mid'` for the half-shift card, `'late'` for the 75% one. `work.stepWork` passes
+  `ctx.shiftPhase` when it deals a shift card, so end-of-shift cards only come late in the shift.
+
+**Repeats.** `state.world.cardsSeen[cardId]` records the game day a card was last dealt. A `once` card is
+never dealt again. Otherwise a card waits a cooldown before coming round again: its own `cooldownDays`
+if set, else the pool default (moment 4 days, queue 2, shift 2, npc 0). If no card fits a non-moment pool
+(a shift always has its card), the pool's default cooldown is lifted and the fitting card seen longest
+ago is picked; `once` cards and cards inside their own `cooldownDays` never come back this way.
+
+**Generated ids.** `cardDef(id)` also builds cards whose id carries their data: `goal:<arcId>`,
+`story:<storyId>:<firstName>` (Corvel), `sixday:…` (the Restday summary) and
+`hollisSign:<births>:<arrivals>:<deaths>:<departures>`, the Restday population-sign card dealt by
+`sim/npcs.js` with the sixday's own figures, which always come out level (births + arrivals = deaths +
+departures), so the sign keeps saying 38,416.
 
 **Effects vocabulary** (the only keys `cards.applyEffects` understands):
 
@@ -1213,10 +1280,19 @@ and journal:
 - **Outshipped**: 6 consecutive days that start (at 00:00) not housed *and* with total debt > 200.
   The Emigration Bureau indentures you to an outworld farm.
 
-Each ending card offers **"Wake at the last dawn"** (load the autosave) or **"Begin a new life"** (new
-seed, new name from `data/text.js`, same cell). There is no win screen.
+Each ending card offers **"Wake at the last dawn"** (load the dawn slot of this life, falling back to the
+Continue slot) or **"Begin a new life"** (new seed, new name from `data/text.js`, same cell). There is no
+win screen.
 
-**Autosave**: at each wake from sleep, on each place change, after paying rent, and on Esc → Save now.
+**Autosave** (the Continue slot `ecumenopolis.save.v1`): at dawn (the panels come up, `rising`), at each
+wake from sleep or from the hospital, on each place change, after paying rent (or any return to
+`housed`), after every successful action, every half game hour of free roam while nothing is busy, when
+the tab is hidden or closed, and on Esc → Save now. A save is never written mid-journey (riding, behind
+a walk exit's fade, or with a `travel` busy in progress): it waits for the arrival.
+
+**The dawn slot** (`ecumenopolis.dawn.v1`) is a second copy written only at dawn and at a life's first
+save (a new life's first save is its first dawn, replacing another life's). "Wake at the last dawn" loads
+it, so an ending never wakes you an hour before itself.
 
 ---
 
@@ -1346,11 +1422,14 @@ src/
     input.js                   S→P7  Input { onPress(code, fn); isHeld(code); moveVector(); onLook; onZoom; enabled }
     player.js                  S→P7  Player { position, heading, pose; update(dt); teleport(anchor); setPose(name, anchor) }
     cameraRig.js               S→P7  CameraRig { look, zoom, update(dt, target), setLimits, crane(vantage), orbit(on) }
+    cameraCollider.js          P7  CameraCollider { sync(view), cast(from, to) → hit distance | null }: the view's
+                                   solid triangles binned on an x/z grid for the spring arm (§3)
     interaction.js             P7  nearest anchor → prompt; E → menu from listActions; exits → driver.useExit
   systems/
     simDriver.js               S→P8  the sim↔game bridge (11.6)
-    travel.js                  P6  useExit(exitId), habit(toPlaceId): fades, ride scenes, placeManager.load on arrive
-    save.js                    P8  Save { exists, write(), load(), clear() }
+    travel.js                  P6  useExit(exitId), habit(toPlaceId): fades, ride scenes, placeManager.load on arrive;
+                                   resume(busy) for a save taken mid-trip
+    save.js                    P8  Save { exists, dawnExists(sim), write({dawn}), load({dawn}), clear() }; DAWN_KEY
     debug.js                   P8  window.ecu
   ui/
     ui.js                      S→P7  HUD, prompt, log, toasts, fades, cards, menus, title, skip overlay
@@ -1364,6 +1443,7 @@ test/
   economy.test.js housing.test.js work.test.js clothing.test.js actions.test.js    P2
   balance.test.js (uses policies.js)                                               P2
   cards.test.js events.test.js npcs.test.js goals.test.js census.test.js           P3
+  review-fixes.test.js save-dawn.test.js walk-connectivity.test.js                 (integration; §12)
 ```
 
 "S→Px" means the skeleton writes a working minimal version with the final signatures, and package Px
@@ -1377,7 +1457,7 @@ export and keep the old one working.
   version: 1, seed, rng /* uint32 */, t /* game hours */, name: 'Teo Vey',
   location: { placeId: 'cell', entryId: 'start' },
   needs: { air, water, food, shelter, sleep, clothing, employment, health },   // 0..100
-  credits /* tenths */, debts: { lender: { amount, dueH } | null, hospital /* tenths */, advance /* tenths */, slate /* tenths */ },
+  credits /* tenths */, debts: { lender: { amount, dueH, loans: [{ amount, dueH }] } | null, hospital /* tenths */, advance /* tenths */, slate /* tenths */ },
   ledger: [{ t, delta /* tenths */, reason }],          // ring of 200
   water: { allotmentLeft, allotmentDay, purifiedLitres, flaskCap, flaskLitres },
   meals: [tag, …],                                      // last 8
@@ -1385,14 +1465,15 @@ export and keep the old one working.
   inventory: { items: { [itemId]: qty }, mask: { owned, on, cartridgeHours }, soapUses, mendUses, shade: false },
   shelf: [{ itemId, boughtAt }],                        // max 6
   garments: [{ uid, id, clean, wear, wetUntilH, where: 'worn'|'carried'|'shelf'|'hold' }],
-  housing: { home: 'cell'|'lanternCell'|null, status, paidUntilH, rent /* cr per sixday */, lateFeeCharged, graceUsedSixday, hold: [] },
-  job: { id|null, standing, registration, shift: null | { startH, endH, clockedInH, cardsAt: [h], cardsDone }, sickChitDay,
+  housing: { home: 'cell'|'lanternCell'|null, status, paidUntilH, rent /* cr per sixday */, lateFeeCharged, graceUsedSixday, graceForH, hold: [] },
+  job: { id|null, standing, registration, shift: null | { startH, endH, clockedInH, cardsAt: [h], cardsDone, dismissAtEnd? }, sickChitDay,
          advanceSixday, highStandingSixdays, certificate: false, classes: 0, studies: 0, letter: false, pass: false,
          examFailedDay, reportedDay },
   permits: { kessendineDay, upperside: false, sponsor: false },
-  busy: null | { actionId, ctx, startH, untilH, activity, label, then? },
+  busy: null | { actionId, ctx, startH, untilH, activity, label, then?, paidTenths? },
   pendingCard: null | { cardId, pool, ctx },
-  world: { active: [{ id, untilH }], mods: { aq: {}, price: {}, allotment, queueMul, coughMul, rentDelta, works: 'open'|'closed' }, rentReviewAtH },
+  world: { active: [{ id, untilH }], mods: { aq: {}, price: {}, allotment, queueMul, coughMul, rentDelta, works: 'open'|'closed' }, rentReviewAtH,
+          cardsSeen: { [cardId]: day }, cardQueue: [] },
   npcs: { [id]: { regard, lastTalkDay, flags: {} } },
   goals: { [id]: { progress, done, doneAt } }, flags: {},
   known: { places: { [id]: true }, edges: { [placeId+'>'+exitId]: true } },
@@ -1460,7 +1541,10 @@ clock-in) checks its requirements, charges money, sets
 `complete(state, ctx)`, which returns events, and then clears `busy`. Shifts are a special case: on
 clock-in, `work.js` sets `state.job.shift`, and `busy` covers the shift with activity `shift`;
 `stepWork` handles card times and end-of-shift pay. Travel completes by setting `state.location` and
-emitting `arrive`. `busy:abandon` cancels a queue or a wait; time already spent stays spent.
+emitting `arrive`. `busy:abandon` cancels a queue, a wait or a sit; time already spent stays spent. If
+the action's def has `refundOnAbandon`, what was paid up front is stored as `busy.paidTenths` and handed
+back on abandoning (a service not yet given: the wash-hall, a class, the exam, the Upperside permit, a dice
+stake).
 
 ### 11.4 Data formats
 
@@ -1499,6 +1583,10 @@ emitting `arrive`. `busy:abandon` cancels a queue or a wait; time already spent 
   start: (state, ctx) => Result,          // instant actions do all their work here
   complete?: (state, ctx) => SimEvent[]   // timed actions: applied when busy ends
   detail?: (state, ctx) => 'Clean → 100'  // menu effect text
+  refundOnAbandon?: true,  // paid up front, given at completion: busy:abandon refunds it (registry → busy.paidTenths)
+  restful?: false,         // a 'sit' activity that is awake work (mend:kit, class:attend, study, exam:sit):
+                           // simulate passes env.restful = false, so needs.js applies the awake sleep drain, not sit +3/h
+  noQueueCards?: true,     // a 'queue' activity that deals no queue card (exchange:dayLabour: a lottery, not a line)
 }
 ```
 
@@ -1531,13 +1619,21 @@ game = {
 
 ### 11.6 SimDriver (`systems/simDriver.js`)
 
-- `tickFree(dt)`: `hours = dt × timeScale / TIME.realSecondsPerGameHour`. Calls
-  `advance(game.sim, hours, { activity: player.activity })` and routes the events.
+- `tickFree(dt)`: `hours = dt × timeScale / perHour`, where `perHour` is
+  `TIME.walkRealSecondsPerGameHour` while the player is walking, hurrying or on a slidewalk and
+  `TIME.realSecondsPerGameHour` otherwise (§4 Pace). Calls
+  `advance(game.sim, hours, { activity: player.activity })` and routes the events. If nothing is busy and
+  half a game hour has passed since the last save, it asks for a `roam` autosave.
 - `tickSkip(dt)`: `hours = dt × skipRate(busy.activity) × timeScale`. Calls advance and routes events.
   Skipping ends when `busy` is cleared, when a card is pending (it pauses), or on `collapse` or
   `ending`.
 - `run(actionId, ctx)`: calls `perform`; shows `r.text` as a toast or log line; sets the pose; if
-  `r.busy`, sets mode `'skipping'` and emits `skip:start`; handles `after`.
+  `r.busy`, sets mode `'skipping'` and emits `skip:start`; handles `after`; asks for an autosave when
+  `r.ok`.
+- `autosave(reason)` only marks a save as due; it is written at the next calm moment (never while
+  riding, mid-fade or with a `travel` busy in progress; the arrival saves anyway). A `dawn` reason also
+  refreshes the dawn slot (§11.10). `saveNow()` (tab hidden or closed) flushes at once if calm. The
+  ending card clears any pending save, so an ending never overwrites the last save or the last dawn.
 - `route(events)`: for each event, `bus.emit('sim:' + e.type, e)`. On `arrive`,
   `game.travel.arrive(e)` loads the place. On `collapse`, it teleports via the hospital arrival. On
   `ending`, it shows the ending card.
@@ -1553,7 +1649,7 @@ game = {
   farLanes: [{ from: [x,y,z], to: [x,y,z], width, count }],
   lights: { hemi: THREE.HemisphereLight, points: [], stripMaterials: [] },   // lighting.js drives these
   fog: { color, density }, far: 3000,
-  camera: { min, max, minPitch, maxPitch, fixed?: { pos, look } },
+  camera: { min, max, minPitch, maxPitch, fixed?: { pos, look, fov? } },   // pitch in radians (|v| > π read as degrees)
   vantage: { pos: [x,y,z], look: [x,y,z] },
   update(dt, t /* game hours */, phaseInfo),
   dispose() }
@@ -1599,10 +1695,21 @@ right line.
 
 ### 11.10 Save (`systems/save.js`)
 
-`localStorage['ecumenopolis.save.v1'] = JSON.stringify({ version: 1, sim: game.sim, view: { placeId, entryId, x, z, heading }, settings: { muted, quality } })`.
+`localStorage['ecumenopolis.save.v1'] = JSON.stringify({ version: 1, savedAt, sim: game.sim, view: { placeId, entryId, x, z, heading, pose? }, settings: { muted, quality } })`.
+`view.pose` (`{ name, anchorId }`) is kept while a timed action is in progress.
+
+**Two slots.** `ecumenopolis.save.v1` is the Continue slot, rewritten at every autosave (§9.3).
+`ecumenopolis.dawn.v1` (`DAWN_KEY`) holds the same JSON, written by `write({ dawn: true })` at dawn and
+also whenever it holds no save of this life's seed (a life's first save). `load({ dawn: true })` reads the
+dawn slot if it is the same life (same seed) as the Continue slot, else falls back to Continue;
+`dawnExists(sim)` gates the ending's "Wake at the last dawn". `clear()` removes both.
+
 On load: run `migrate(data.sim)`. If it returns `null`, show "begin again". Otherwise load the place,
-then teleport the player to `x,z`, falling back to the entry anchor. All three.js state is rebuilt from
-`sim` and `view`.
+then teleport the player to `x,z` if it is walkable, falling back to the entry anchor. All three.js state
+is rebuilt from `sim` and `view`. A busy action resumes: if the save was taken mid-trip (`travel` or
+`travel:habit`), `Travel.resume(busy)` replays the rest of its ride, fade or montage, scaled to
+the time left, and the arrival ends it; any other busy action resumes as a skip in its saved pose. A
+pending card is shown again, and an ended life shows its ending card.
 
 ### 11.11 Performance budget
 
@@ -1642,6 +1749,18 @@ then teleport the player to `x,z`, falling back to the entry anchor. All three.j
   - census monotonic growth
 - **`save-roundtrip.test.js`**: create a state, advance 30 h, JSON round-trip it, and check deep
   equality.
+- **`save-dawn.test.js`**: the dawn slot (§9.3, §11.10) with an in-memory `localStorage`: a life's first
+  save is also its dawn, later saves leave it alone until the next dawn; a new life replaces another
+  life's dawn; `load({ dawn: true })` restores the dawn and Continue the latest; `clear()` forgets both.
+  Plus a few prompt texts.
+- **`review-fixes.test.js`**: regressions for the sim review fixes: Lantern Close rent, grace and the
+  late fee, standing 0 off and on shift (`dismissAtEnd`), the standing warning, Fen's per-loan due dates,
+  refunds on abandoning a paid wait, postings, desk work draining rest (`restful: false`), early
+  clock-in, the `Late for shift` obligation line, card conditions (`masked`, `items`, `home`,
+  `shiftPhase`, `once`), the `hollisSign:…` card, news populations and the day-labour drum hours.
+- **`walk-connectivity.test.js`**: builds every place and floods its walk (rects minus blocks, on a 2 cm
+  grid) to check that every entry, every hotspot with actions and every exit sit in one connected
+  piece, so no seam between walk rects becomes an invisible wall.
 - **`balance.test.js`**: runs `policies.js` bots for 12 game days over 40 seeds, using only `perform` and
   `advance`. Assertions:
   - **frugal** (works every shift, dole, cakes, mask, tap water, wash-hall on Triday, rent on time): in

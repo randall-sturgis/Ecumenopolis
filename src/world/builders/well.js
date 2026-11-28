@@ -192,8 +192,54 @@ export function build(def, kit, rng) {
   for (const sz of [-1, 1]) merge.add(box(mLen + 0.4, mouthH, 0.3), { position: [(mx0 + mx1) / 2, 0, sz * (mouthHalf + 0.15)], color: shade(P.wall, 0.85) }, lit);
   const toRow = (def.exits ?? []).find((e) => e.id === 'toRow');
   if (toRow) {
-    // The far end opens onto the row: a bright glow of the corridor beyond.
-    merge.add(plane(mouthHalf * 2, mouthH), { position: [mx1 - 0.1, mouthH / 2, 0], rotationY: Math.PI / 2, color: shade(paletteOf('ostrevane').haze, 0.9) }, glow);
+    // The far end opens onto the Row: a cheap slice of it seen through the doorway (an impostor, not walkable).
+    // The Row runs across the opening (along z): its floor and slidewalk, the opposite side's three tiers of
+    // shopfronts with lit signs and windows, ceiling strips running off both ways into haze, and a far-crowd lane
+    // of people crossing the doorway. Sized so the view cone from anywhere on the gallery never sees past it.
+    {
+      const RP = paletteOf('ostrevane');
+      const rx0 = mx1; // the doorway
+      const across = 11; // to the Row's far side
+      const rx1 = rx0 - across;
+      const half = 24; // along the Row, each way
+      const rowH = 22;
+      merge.add(box(across + 0.4, 0.3, half * 2), { position: [(rx0 + rx1) / 2, -0.3, 0], color: shade(RP.floor, 1.05) }, lit);
+      merge.add(box(3, 0.04, half * 2), { position: [rx0 - 4.5, 0, 0], color: shade(RP.floor, 0.7) }, flat); // the slidewalk
+      for (let z = -half + 1; z < half; z += 2.4) merge.add(box(3, 0.01, 0.06), { position: [rx0 - 4.5, 0.04, z], color: shade(RP.floor, 0.55) }, flat);
+      merge.add(box(0.4, rowH, half * 2), { position: [rx1 - 0.2, 0, 0], color: shade(RP.wall, 0.9) }, lit); // far side
+      merge.add(box(across + 0.4, 0.4, half * 2), { position: [(rx0 + rx1) / 2, rowH, 0], color: shade(RP.wall, 0.5) }, lit); // ceiling
+      // The near side's wall either side of the doorway (seen at an angle from inside the mouth).
+      for (const s of [-1, 1]) merge.add(box(0.4, rowH, half - mouthHalf - 0.3), { position: [rx0 + 0.2, 0, s * (mouthHalf + 0.3 + (half - mouthHalf - 0.3) / 2)], color: shade(RP.wall, 0.85) }, lit);
+      merge.add(box(0.4, rowH - mouthH, mouthHalf * 2 + 0.6), { position: [rx0 + 0.2, mouthH, 0], color: shade(RP.wall, 0.85) }, lit);
+      // Three tiers of shopfronts on the far side: fronts, lit windows and sign bands; galleries between tiers.
+      const tierH = 6.5;
+      for (let tier = 0; tier < 3; tier++) {
+        const y0 = tier * tierH;
+        for (let z = -half + 2; z < half - 2; z += 4.2) {
+          const c = RP.shops[Math.floor(rng() * RP.shops.length)];
+          merge.add(box(0.3, 3.2, 3.8), { position: [rx1 + 0.1, y0, z], color: c }, flat);
+          const lit1 = rng() < (tier === 0 ? 0.85 : 0.55);
+          merge.add(plane(3.0, 1.9), { position: [rx1 + 0.27, y0 + 1.1, z], rotationY: Math.PI / 2, color: lit1 ? shade(RP.light, 0.6 + rng() * 0.35) : shade(c, 0.5) }, glow);
+          merge.add(plane(3.2, 0.5), { position: [rx1 + 0.27, y0 + 2.75, z], rotationY: Math.PI / 2, color: shade(rng() < 0.5 ? RP.accent : RP.light, 0.75 + rng() * 0.25) }, glow);
+        }
+        if (tier > 0) {
+          merge.add(box(2.2, 0.3, half * 2), { position: [rx1 + 1.1, y0 - 0.3, 0], color: shade(RP.floor, 0.8) }, lit); // gallery
+          merge.add(box(0.06, 1.0, half * 2), { position: [rx1 + 2.15, y0, 0], color: RP.metal ?? '#7a7468' }, flat); // its rail
+        }
+      }
+      // Ceiling strips along the Row, converging into the haze each way.
+      for (const sx of [rx0 - 2.5, rx0 - 6.5, rx1 + 3]) {
+        for (let z = -half + 1.5; z < half; z += 4) merge.add(box(0.5, 0.08, 2.6), { position: [sx, rowH - 0.6, z], color: shade(RP.light, 0.85) }, glow);
+      }
+      // Haze at both ends of the slice, so the Row runs on rather than stopping.
+      for (const s of [-1, 1]) merge.add(plane(across, rowH), { position: [(rx0 + rx1) / 2, rowH / 2, s * (half - 0.1)], rotationY: s < 0 ? 0 : Math.PI, color: shade(RP.haze, 0.95) }, glow);
+      pools.push({ x: rx0 - 5, z: 0, w: across - 1, d: 14, color: '#ffe0b0' });
+      // People crossing the doorway, both ways along the Row (and on the slidewalk).
+      farLanes.push({ from: [rx0 - 2.2, 0, -half + 2], to: [rx0 - 2.2, 0, half - 2], width: 2.4, count: 26 });
+      farLanes.push({ from: [rx0 - 4.5, 0.05, half - 2], to: [rx0 - 4.5, 0.05, -half + 2], width: 2.2, count: 18, speed: 4, oneWay: true });
+      farLanes.push({ from: [rx1 + 2.5, 0, -half + 2], to: [rx1 + 2.5, 0, half - 2], width: 2.4, count: 18 });
+      farLanes.push({ from: [rx1 + 1.1, tierH, half - 2], to: [rx1 + 1.1, tierH, -half + 2], width: 1.2, count: 10 });
+    }
     for (let x = mx0 - 1; x > mx1; x -= 2) merge.add(box(0.25, 0.05, 1.2), { position: [x, mouthH - 0.08, 0], color: shade(P.light, 0.8) }, glow);
     addSign('TALLOW ROW →', { sub: 'LEVEL −62 · RING LINE VIA CANTLE RAMP', at: { position: [mx0 + 0.15, 2.35, 0], rotationY: Math.PI / 2 }, h: 0.45, style: { bg: P.sign, border: P.accent } });
     pools.push({ x: (mx0 + mx1) / 2, z: 0, w: mLen, d: 3, color: '#ffe0b0' });
@@ -405,7 +451,9 @@ export function build(def, kit, rng) {
   if (ids.has('odileDoor') && theirDoor) anchors.odileDoor = doorAnchor(theirDoor, 0.95);
   if (ids.has('toRow')) anchors.toRow = { x: mx1 + 1.3, y: 0, z: 0, heading: -Math.PI / 2, radius: 1.8 };
   // Entries.
-  if (ids.has('fromCell')) anchors.fromCell = { x: myDoor.x, y: 0, z: myDoor.sz * (stubHalf - 0.95), heading: myDoor.sz < 0 ? 0 : Math.PI, radius: 1 };
+  // Out of your door you turn toward the gallery (−x, down the stub): the camera arm then runs along the stub
+  // instead of into the facing wall, and the first thing in view is the opening onto the well (§15).
+  if (ids.has('fromCell')) anchors.fromCell = { x: myDoor.x, y: 0, z: myDoor.sz * (stubHalf - 0.95), heading: -Math.PI / 2, radius: 1 };
   if (ids.has('fromRow')) anchors.fromRow = { x: mx1 + 2.8, y: 0, z: 0, heading: Math.PI / 2, radius: 1 };
   if (ids.has('fromLift')) anchors.fromLift = { x: 0, y: 0, z: pz1 - 2.0, heading: Math.PI, radius: 1 };
   if (ids.has('start')) anchors.start = { ...atWall(Math.PI, 1.8), heading: 0 };
@@ -426,28 +474,36 @@ export function build(def, kit, rng) {
   // ---------------------------------------------------------------------------------------------------
   // Walk: the arc as many small rects, plus the stub, the mouth and the pier.
   // ---------------------------------------------------------------------------------------------------
+  // Each piece is the bounding box of a short arc segment, and neighbours must OVERLAP (angularly and radially):
+  // Player steps only test the end point, so even a 1 cm seam between two boxes is a wall at 60 fps (a 2.7 cm
+  // step). The segments are kept short instead of shrunk, because a box's corner pokes past its segment by about
+  // half the segment's length on the diagonals; at da = 0.022 that is ≤ 0.2 m, inside the 0.32 m wall margin
+  // and the 0.65 m railing margin. Overlap: 0.004 rad (≈7 cm) each side, and 0.06 m between bands.
   const rects = [];
-  const bands = [[R + 0.65, R + 1.75], [R + 1.75, R + 2.85], [R + 2.85, wallR - 0.32]];
-  const da = 0.045;
-  for (let a = nearFrom; a < nearFrom + nearSpan - 1e-6; a += da) {
-    const a1 = Math.min(a + da, nearFrom + nearSpan);
+  const rIn = R + 0.65;
+  const rOut = wallR - 0.32;
+  const bands = [[rIn, R + 1.81], [R + 1.75, R + 2.91], [R + 2.85, rOut]];
+  const steps = Math.ceil(nearSpan / 0.022);
+  const da = nearSpan / steps;
+  const pad = 0.004;
+  for (let s = 0; s < steps; s++) {
+    const a0 = nearFrom + s * da - pad;
+    const a1 = nearFrom + (s + 1) * da + pad;
     for (const [r0, r1] of bands) {
       const xs = [];
       const zs = [];
-      for (const r of [r0, r1]) for (const aa of [a, (a + a1) / 2, a1]) {
+      for (const r of [r0, r1]) for (const aa of [a0, (a0 + a1) / 2, a1]) {
         xs.push(Math.sin(aa) * r);
         zs.push(Math.cos(aa) * r);
       }
-      // Shrink the box a little toward the band's centre so corners never poke past the railing.
-      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-      const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-      const k = 0.92;
-      rects.push([cx + (Math.min(...xs) - cx) * k, cz + (Math.min(...zs) - cz) * k, cx + (Math.max(...xs) - cx) * k, cz + (Math.max(...zs) - cz) * k]);
+      rects.push([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]);
     }
   }
   rects.push([wallR - 0.6, -(stubHalf - 0.32), sx1 - 0.35, stubHalf - 0.32]); // the stub
   rects.push([mx1 + 0.5, -(mouthHalf - 0.35), -(wallR - 0.6), mouthHalf - 0.35]); // the mouth
-  rects.push([-(pierHalf - 0.32), -(R - 0.2), pierHalf - 0.32, pz1 - 0.4]); // the pier
+  // The pier, run back through the parapet gap until it overlaps the gallery's inner band (rIn + 0.3), so the
+  // lift is reachable from the ring and the ring from the lift.
+  rects.push([-(pierHalf - 0.32), -(rIn + 0.3), pierHalf - 0.32, pz1 - 0.4]);
 
   // ---------------------------------------------------------------------------------------------------
   // Lanes

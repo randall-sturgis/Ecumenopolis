@@ -10,6 +10,7 @@ const ABANDONABLE = new Set(['queue', 'wait', 'sit']); // busy:abandon cancels t
 const POOL_KICKER = { shift: 'On shift', queue: 'In the queue', moment: 'A moment', npc: 'Someone you know' };
 const TRAVEL_ACTIVITIES = new Set(['ride', 'travel', 'walk']);
 const RENT_REASON = /rent|arrears|hold|levy|deposit/i;
+const ROAM_SAVE_HOURS = 0.5; // in free roam, a quiet autosave every half game hour (30 real seconds)
 
 /**
  * Turns real seconds into game hours, calls the sim, and routes what comes back.
@@ -27,6 +28,7 @@ export class SimDriver {
     this.pendingAfterSkip = null;
     this.pose = null; // { name, anchorId } of the timed action in progress (restored by a load)
     this.saveDue = null; // the reason for an autosave waiting for a calm moment
+    this.dawnDue = false; // the waiting autosave is also the day's dawn save ("Wake at the last dawn")
     this.lastSaveT = null;
   }
 
@@ -46,10 +48,17 @@ export class SimDriver {
     const state = this.state;
     if (!state || state.ended) return;
     if (state.pendingCard) return this.showPendingCard();
-    const hours = (dt * this.game.timeScale) / TIME.realSecondsPerGameHour;
-    this.#advance(hours, this.game.player.activity ?? 'idle');
+    // Walking (or riding a slidewalk) runs the clock at the slower walking rate, so crossing a place costs about
+    // what its exits' minutes say rather than an hour of the morning (§4 Pace).
+    const player = this.game.player;
+    const moving = (player.activity && player.activity !== 'idle') || player.onBelt;
+    const perHour = moving ? TIME.walkRealSecondsPerGameHour ?? TIME.realSecondsPerGameHour : TIME.realSecondsPerGameHour;
+    const hours = (dt * this.game.timeScale) / perHour;
+    this.#advance(hours, player.activity ?? 'idle');
     // Something in the sim started a timed action on its own (a collapse into sleep, an escort): skip it.
-    if (this.state?.busy && this.game.mode === 'playing') this.enterSkip({ activity: this.state.busy.activity, label: this.state.busy.label });
+    if (this.state?.busy && this.game.mode === 'playing') this.#enterSimBusy();
+    // An evening of errands inside one place is still kept: a quiet save every so often.
+    else if (this.state && !this.state.busy && (this.lastSaveT == null || this.state.t - this.lastSaveT >= ROAM_SAVE_HOURS)) this.autosave('roam');
     this.#flushSave();
   }
 
@@ -68,6 +77,23 @@ export class SimDriver {
     this.#advance(hours, busy.activity ?? 'idle');
     if (!this.state.busy && !this.state.pendingCard) this.endSkip();
     this.#flushSave();
+  }
+
+  /**
+   * A timed action the sim began by itself (the hospital after a collapse, lying where you stand). The body is
+   * posed to match the overlay, and the pose goes into the save: asleep on the ward cot (at the hospital door of
+   * the plaza) or on the floor where you dropped.
+   */
+  #enterSimBusy() {
+    const { game } = this;
+    const busy = this.state.busy;
+    if (!this.pose && busy.activity === 'sleep') {
+      const anchors = game.view?.anchors ?? {};
+      const anchorId = /^hospital/.test(busy.actionId ?? '') && anchors.hospital ? 'hospital' : null;
+      this.pose = { name: 'sleep', anchorId };
+      game.player.setPose('sleep', anchorId ? anchors[anchorId] : null);
+    }
+    this.enterSkip({ activity: busy.activity, label: busy.label });
   }
 
   #advance(hours, activity) {
@@ -132,6 +158,7 @@ export class SimDriver {
     }
     this.#after(r.after);
     if (state.pendingCard) this.showPendingCard();
+    if (r.ok) this.autosave('action'); // a purchase, a drink, a word: kept at once (travel waits for the arrival)
     this.#flushSave();
     return r;
   }
@@ -255,15 +282,26 @@ export class SimDriver {
   /** The ending card (§9.3): "Wake at the last dawn" loads the autosave; "Begin a new life". */
   showEnding(id) {
     const { game } = this;
-    this.saveDue = null; // never overwrite the last dawn with the ending
+    this.saveDue = null; // never overwrite the last save (or the last dawn) with the ending
+    this.dawnDue = false;
     this.endSkip();
     game.mode = 'ended';
     game.ui.closePanels();
-    this.#emit('game:ended', { id });
+    // An ending can land mid-journey (behind a walking exit's fade, in a ride's last moments): stop the journey,
+    // lift the fade so the card can be seen and clicked, and let the ride's sound end with it.
+    const travel = game.travel;
+    const journey = Boolean(travel?.moving || travel?.trip);
+    if (travel) {
+      travel.moving = false;
+      travel.trip = null;
+    }
+    game.ui.fadeIn(0);
+    this.#emit('game:ended', { id }); // travel stops the ride scene
+    if (journey) this.#emit('ride:end', {});
     const text = ENDINGS[id] ?? { title: 'The end', text: '' };
     const corvel = this.state?.npcs?.corvel?.regard ?? 0;
     const buttons = [];
-    if (game.save.exists) buttons.push({ label: ENDINGS.buttons?.wake ?? 'Wake at the last dawn', run: () => game.continueLife() });
+    if (game.save.dawnExists(this.state) || game.save.exists) buttons.push({ label: ENDINGS.buttons?.wake ?? 'Wake at the last dawn', run: () => game.continueLife({ dawn: true }) });
     buttons.push({ label: ENDINGS.buttons?.anew ?? 'Begin a new life', run: () => game.newLife() });
     game.ui.showCard({
       kicker: 'Ostrevane Sector',
@@ -329,11 +367,23 @@ export class SimDriver {
 
   // --- Autosave ----------------------------------------------------------------------------------
 
-  /** Ask for an autosave. It is written at the next calm moment (not mid-ride, not behind a card). */
+  /**
+   * Ask for an autosave. It is written at the next calm moment (not mid-ride, not mid-journey). A 'dawn' request
+   * (the panels coming up) also refreshes the dawn slot, which "Wake at the last dawn" loads.
+   */
   autosave(reason = 'auto') {
     const { game } = this;
     if (game.mode === 'title' || !this.state || this.state.ended) return;
     this.saveDue = reason;
+    if (reason === 'dawn') this.dawnDue = true;
+  }
+
+  /** Write now if the moment is calm (the page is being hidden or closed). Returns true if written. */
+  saveNow(reason = 'leave') {
+    const before = this.lastSaveWrite;
+    this.autosave(reason);
+    this.#flushSave();
+    return this.lastSaveWrite !== before;
   }
 
   #flushSave() {
@@ -341,13 +391,20 @@ export class SimDriver {
     const reason = this.saveDue;
     if (!reason) return;
     const state = this.state;
-    if (!state || state.ended || game.mode === 'title' || game.mode === 'ended') return void (this.saveDue = null);
+    if (!state || state.ended || game.mode === 'title' || game.mode === 'ended') {
+      this.saveDue = null;
+      this.dawnDue = false;
+      return;
+    }
     // Mid-journey the place on screen and the sim disagree; wait for the arrival (which saves anyway).
     if (game.mode === 'riding' || game.travel?.moving) return;
     if (state.busy && TRAVEL_ACTIVITIES.has(state.busy.activity) && /^travel/.test(state.busy.actionId ?? '')) return;
+    const dawn = this.dawnDue;
     this.saveDue = null;
+    this.dawnDue = false;
+    this.lastSaveT = state.t; // also throttles the roam save when writing fails
     try {
-      if (game.save?.write()) this.lastSaveT = state.t;
+      if (game.save?.write({ dawn })) this.lastSaveWrite = (this.lastSaveWrite ?? 0) + 1;
     } catch (error) {
       console.warn('[driver] autosave failed', error);
     }

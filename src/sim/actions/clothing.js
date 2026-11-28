@@ -24,6 +24,7 @@ const drySpare = (state, ctx, exceptUid) => reachableGarments(state, ctx.placeId
 const H = CLOTHING.wash.hall;
 register({
   id: 'wash:hall',
+  refundOnAbandon: true, // the wash is given at the end
   label: (state) => `Wash your ${nameOf(worn(state)).toLowerCase()}`,
   costCr: H.costCr,
   minutes: H.minutes,
@@ -93,6 +94,7 @@ register({
 const M = CLOTHING.mend;
 register({
   id: 'mend:kit',
+  restful: false, // seated, but awake and working: the ordinary awake drain on sleep
   label: (state, ctx) => {
     const g = garment(state, ctx.uid);
     return g ? `Mend ${nameOf(g).toLowerCase()}` : 'Mend your clothes';

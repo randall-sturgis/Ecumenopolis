@@ -186,6 +186,8 @@ const BARK_PLACE = { infirmary: 'hall', vatWorks: 'works', exchange: 'plaza', ke
  *   farLanes [{ from, to, width, count, speed?, oneWay? }]       speed in m/s (belts), oneWay = all one direction
  */
 const CAMERA_CLEAR = 1.4; // metres kept clear around a low camera
+const BODY_CLEAR = 0.6; // nobody ever stands nearer than this to the player's centre (bodies would overlap)
+const PERSONAL = 0.52; // two people's centres are kept at least this far apart
 const SIGHT_CLEAR = 0.55; // half-width kept clear between the camera and the player
 
 export class Crowd {
@@ -528,10 +530,15 @@ export class Crowd {
         const d = Math.hypot(dx, dz);
         if (d < 2) near++;
         const pushable = a.pose !== CROWD_POSE.sit && !(this.playerQueue && a.kind === 'queue');
-        if (pushable && d < radius && d > 1e-3) {
+        if (pushable && d < radius) {
+          // Standers ease aside, walkers step aside at once; nobody is ever left inside Teo's body (a queue
+          // member easing back to their slot by the counter used to settle half inside him).
           const k = a.kind === 'flow' ? 1 : clamp(dt * 3);
-          a.x += (dx / d) * (radius - d) * k;
-          a.z += (dz / d) * (radius - d) * k;
+          const ux = d > 1e-3 ? dx / d : Math.sin(a.seed * 6.283);
+          const uz = d > 1e-3 ? dz / d : Math.cos(a.seed * 6.283);
+          const to = Math.max(d + (radius - d) * k, BODY_CLEAR);
+          a.x = p.x + ux * to;
+          a.z = p.z + uz * to;
           if (this.avoiding && a.kind !== 'flow') a.heading += angleDelta(a.heading, Math.atan2(dx, dz)) * clamp(dt * 2);
         }
       }
@@ -568,6 +575,7 @@ export class Crowd {
       a.phase += dt * a.amp * a.speed * mods.speed * STRIDE;
     }
     for (let i = this.agents.length - 1; i >= 0; i--) if (this.agents[i].dead) this.#removeAt(i);
+    this.#separate(p);
     this.agents.forEach((a, i) => {
       this.dummy.position.set(a.x, floorY, a.z);
       this.dummy.rotation.set(0, a.heading, 0);
@@ -730,6 +738,72 @@ export class Crowd {
     for (let i = 0; i < n; i++) this.#spawnFlow(!atOnce);
   }
 
+  /**
+   * Keep people out of one another (they used to fuse into clumps where lanes start and where the player's push
+   * herds walkers onto the same ring). A hash on a PERSONAL-sized grid; each close pair is pushed apart, the
+   * walker more than one stepping to a slot, the settled and the seated not at all, and never back inside the player. Walkers keep the
+   * sideways part of the push as dodge, so the parting lasts while they pass.
+   */
+  #separate(p) {
+    const agents = this.agents;
+    if (agents.length < 2) return;
+    const cell = PERSONAL;
+    const grid = (this.sepGrid ??= new Map());
+    grid.clear();
+    const keyOf = (ix, iz) => (ix + 32768) * 65536 + (iz + 32768);
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      const key = keyOf(Math.floor(a.x / cell), Math.floor(a.z / cell));
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(i);
+      else grid.set(key, [i]);
+    }
+    // Who gives way: walkers fully, someone stepping to a slot a little; people settled at their spot (a queue slot,
+    // a loiter spot, a seat) hold it, so the builder's own spacing stands.
+    const give = (a) => (a.pose === CROWD_POSE.sit ? 0 : a.kind === 'flow' || a.kind === 'leaving' ? 1 : a.amp > 0.2 ? 0.6 : 0);
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      const ix = Math.floor(a.x / cell);
+      const iz = Math.floor(a.z / cell);
+      for (let gx = ix - 1; gx <= ix + 1; gx++) {
+        for (let gz = iz - 1; gz <= iz + 1; gz++) {
+          const bucket = grid.get(keyOf(gx, gz));
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (j <= i) continue;
+            const b = agents[j];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const d = Math.hypot(dx, dz);
+            if (d >= PERSONAL) continue;
+            const wa = give(a);
+            const wb = give(b);
+            if (wa + wb <= 0) continue;
+            // Unit vector from a to b (any direction, but a stable one, when they stand on the very same spot).
+            const ang = (a.seed - b.seed) * 40;
+            const ux = d > 1e-4 ? dx / d : Math.sin(ang);
+            const uz = d > 1e-4 ? dz / d : Math.cos(ang);
+            const overlap = PERSONAL - d;
+            const sa = (overlap * wa) / (wa + wb);
+            const sb = (overlap * wb) / (wa + wb);
+            this.#nudge(a, -ux * sa, -uz * sa, p);
+            this.#nudge(b, ux * sb, uz * sb, p);
+          }
+        }
+      }
+    }
+  }
+
+  #nudge(a, mx, mz, p) {
+    const x = a.x + mx;
+    const z = a.z + mz;
+    if (p && Math.hypot(x - p.x, z - p.z) < BODY_CLEAR) return; // never shoved into the player
+    a.x = x;
+    a.z = z;
+    // A walker keeps the sideways part as dodge (its lane position is rebuilt from side + dodge each frame).
+    if (a.kind === 'flow' && a.latX != null) a.dodge += mx * a.latX + mz * a.latZ;
+  }
+
   #stepFlow(a, dt, speedMul, at, p, radius) {
     const lane = a.lane;
     a.s += a.dir * a.speed * speedMul * dt;
@@ -746,6 +820,8 @@ export class Crowd {
     // Lateral axis (to the walker's right of the lane direction).
     const nx = Math.cos(at.heading);
     const nz = -Math.sin(at.heading);
+    a.latX = nx; // the lane's lateral axis here, for #separate
+    a.latZ = nz;
     // Part around the player: step aside a little before reaching them; wider when they are coughing.
     let wantDodge = 0;
     if (p) {

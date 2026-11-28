@@ -5,7 +5,8 @@
 // CardDef: { id, pool: 'shift'|'queue'|'moment'|'npc', weight, kind?: 'kind'|'unkind'|'plain',
 //   when: { places?, jobs?, minDay?, maxDay?, needBelow?, needAbove?, flags?, notFlags?, hours?, weekdays?,
 //     regard?: { npcId: min }, regardBelow?: { npcId: max }, housed?, homeless?, hotspots?, actions?,
-//     condition?, credits?: minCr, coughing? },
+//     condition?, credits?: minCr, coughing?, home?: 'cell'|'lanternCell' (lives there), masked? (mask on),
+//     items?: [itemId] (carrying any), shiftPhase?: 'mid'|'late' (the half-shift card or the 75% one) },
 //   once?, cooldownDays?, title, text, choices: [{ label, effects }] }
 // `hours` are local to the place. `hotspots`/`actions` match the queue's hotspot or busy action.
 // Every card has at least one choice that costs nothing, so a player with empty pockets is never stuck.
@@ -21,6 +22,9 @@ const VAT = ['vatTender', 'leadTender'];
 const ROW = ['tallowRow'];
 const CORRIDORS = ['tallowRow', 'hive', 'junction', 'kessendine', 'lanternGallery'];
 const OSTREVANE_CORRIDORS = ['tallowRow', 'hive', 'junction', 'lanternGallery'];
+const STALL_HOURS = [5, 22]; // the Row's stalls and kiosks (places.js STALLS)
+// Queues at a window with a clerk behind it (not the tap gallery, not the day-labour drum).
+const WINDOW_QUEUES = ['exchange:report', 'exchange:register', 'exchange:apply', 'exchange:sponsor', 'dole:queue', 'infirmary:queue'];
 
 export const CARDS = [
   // ============================================================================================
@@ -36,16 +40,16 @@ export const CARDS = [
     ],
   },
   {
-    id: 'souringVat', pool: 'shift', weight: 1, when: { jobs: VAT },
+    id: 'souringVat', pool: 'shift', weight: 1, when: { jobs: VAT, shiftPhase: 'late' },
     title: 'A souring vat',
-    text: 'Vat 2,219 has turned. You can smell it from four vats away: vinegar and old socks. Someone has to stay and dump it, and the shift is nearly over.',
+    text: 'Vat 2,219 has turned. You can smell it from four vats away: vinegar and old socks. It will not be dumped before the bell, and whoever dumps it stays on past it.',
     choices: [
-      { label: 'Stay forty minutes, unpaid', effects: { standing: 5, needs: { sleep: -3 }, minutes: 40, log: 'You stay. Gadd writes something in his book and does not say what.' } },
+      { label: 'Stay on forty minutes past the bell, unpaid', effects: { standing: 5, needs: { sleep: -3 }, minutes: 40, log: 'You stay. Gadd writes something in his book and does not say what.' } },
       { label: 'Clock out on time', effects: { log: 'You leave it for the Swing shift. Somebody always does.' } },
     ],
   },
   {
-    id: 'cremationCollection', pool: 'shift', weight: 1, when: { jobs: VAT },
+    id: 'cremationCollection', pool: 'shift', weight: 1, once: true, when: { jobs: VAT },
     title: 'A collection for Marl',
     text: 'Marl from vat 2,240 died on Restday, in his sleep, at fifty-one. Tobin is going down the line with a tin for the cremation. It has a picture of Marl taped to it, from when he had hair.',
     choices: [
@@ -65,11 +69,11 @@ export const CARDS = [
   },
   {
     id: 'tobinLate', pool: 'shift', weight: 1, when: { jobs: VAT },
-    title: 'Tobin is late',
-    text: 'Vat 2,215 is untended and Tobin is not at it. Gadd has not noticed yet. You could watch two vats for a while, and nobody need ever know.',
+    title: 'Tobin is missing',
+    text: 'Vat 2,215 is untended and Tobin is not at it. He went to the works tap a while ago and has not come back. Gadd has not noticed yet. You could watch two vats for a while, and nobody need ever know.',
     choices: [
-      { label: 'Cover for him', effects: { regard: { tobin: 6 }, needs: { sleep: -3 }, chance: { p: 0.25, effects: { standing: -4, log: 'Gadd notices. He says nothing, which means he will say something later.' }, else: { log: 'Tobin skids in forty minutes later, sees his vat stable, and mouths "I owe you" across the hall.' } } } },
-      { label: 'Tend your own vat', effects: { regard: { tobin: -2 }, log: 'Tobin arrives late and gets the look. He does not look at you. Fair enough.' } },
+      { label: 'Cover for him', effects: { regard: { tobin: 6 }, needs: { sleep: -3 }, chance: { p: 0.25, effects: { standing: -4, log: 'Gadd notices. He says nothing, which means he will say something later.' }, else: { log: 'Tobin slips back forty minutes later with a story about a cousin, sees his vat stable, and mouths "I owe you" across the hall.' } } } },
+      { label: 'Tend your own vat', effects: { regard: { tobin: -2 }, log: 'Tobin comes back to a foaming vat and gets the look. He does not look at you. Fair enough.' } },
     ],
   },
   {
@@ -82,7 +86,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'ministryInspector', pool: 'shift', weight: 0.7, when: { jobs: VAT },
+    id: 'ministryInspector', pool: 'shift', weight: 0.7, cooldownDays: 24, when: { jobs: VAT },
     title: 'An inspector from the Ministry',
     text: 'A Provender Ministry inspector in a spotless coat is going vat to vat with a slate. He stops at yours. "Thermometer readings accurate, tender?" Yours has read 31.4 since Quartday.',
     choices: [
@@ -91,7 +95,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'newHire', pool: 'shift', weight: 1, when: { jobs: VAT },
+    id: 'newHire', pool: 'shift', weight: 1, cooldownDays: 30, when: { jobs: VAT },
     title: 'The new one on 2,217',
     text: 'A new tender on the next row is staring at her gauges as if they were written in another language, which, for the first sixday, they are.',
     choices: [
@@ -113,16 +117,16 @@ export const CARDS = [
     title: 'The hall heats up',
     text: 'Something in the heat exchange has hiccuped. The hall climbs three degrees in ten minutes. Your mouth is dry already.',
     choices: [
-      { label: 'Take a water break at the works tap', effects: { needs: { water: 15 }, standing: -1, minutes: 10, log: 'You drink a litre standing up. The foreman sees. The foreman, also, is drinking.' } },
+      { label: 'Take a water break at the works tap', effects: { needs: { water: 15 }, standing: -1, minutes: 10, log: 'You drink half a litre standing up. The foreman sees. The foreman, also, is drinking.' } },
       { label: 'Push through', effects: { needs: { water: -10 }, standing: 1, log: 'By the end of the shift your tongue feels like a mitten.' } },
     ],
   },
   {
     id: 'sampleRun', pool: 'shift', weight: 1, when: { jobs: VAT },
     title: 'A run to the lab',
-    text: 'The lab at the far end of the hall wants samples from your row. The far end of the hall is one point two kilometres away and the cart has a wheel with opinions.',
+    text: 'The lab at the far end of the hall wants samples from your row. The far end of the hall is six hundred metres away and the cart has a wheel with opinions.',
     choices: [
-      { label: 'Take the samples', effects: { standing: 2, needs: { sleep: -4 }, log: 'Two point four kilometres, there and back, past four thousand vats that all look like yours. The lab tech says thanks without looking up.' } },
+      { label: 'Take the samples', effects: { standing: 2, needs: { sleep: -4 }, log: 'A kilometre and a bit, there and back, past two thousand vats that all look like yours. The lab tech says thanks without looking up.' } },
       { label: 'Ask the runner to do it', effects: { log: 'The runner sighs. It is his job, and you have reminded him.' } },
     ],
   },
@@ -145,7 +149,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'maskStrap', pool: 'shift', weight: 0.8, when: { jobs: VAT },
+    id: 'maskStrap', pool: 'shift', weight: 0.8, when: { jobs: VAT, masked: true },
     title: 'The mask strap snaps',
     text: 'The elastic on your mask gives up with a small sad sound. The hall air is waiting.',
     choices: [
@@ -154,7 +158,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'gaddAsks', pool: 'shift', weight: 0.7, when: { jobs: VAT, minDay: 3 },
+    id: 'gaddAsks', pool: 'shift', weight: 0.7, cooldownDays: 18, when: { jobs: VAT, minDay: 3 },
     title: 'The foreman asks your opinion',
     text: 'Gadd stops by your vat, which he never does. "New flush schedule. Every four hours instead of six. You\'re on the line. What do you think?"',
     choices: [
@@ -163,12 +167,12 @@ export const CARDS = [
     ],
   },
   {
-    id: 'breakCake', pool: 'shift', weight: 0.8, kind: 'kind', when: { jobs: VAT },
+    id: 'breakCake', pool: 'shift', weight: 0.8, kind: 'kind', when: { jobs: VAT, items: ['yeastCake'] },
     title: 'A cake at break',
-    text: 'Tobin forgot his food again. He is not asking. He is just looking at your cake in a manner that could be described as asking.',
+    text: 'Tobin forgot his food again. He is not asking. He is just looking at the yeast cake in your pocket in a manner that could be described as asking.',
     choices: [
-      { label: 'Split it', effects: { needs: { food: -6 }, regard: { tobin: 4 }, log: '"I owe you half a cake," he says. "I\'ll add it to the list." The list is long.' } },
-      { label: 'Eat it', effects: { log: 'He sighs theatrically and buys works slop. It is a decision you can both live with.' } },
+      { label: 'Split it', effects: { item: { id: 'yeastCake', qty: -1 }, needs: { food: 9 }, regard: { tobin: 4 }, log: '"I owe you half a cake," he says. "I\'ll add it to the list." The list is long.' } },
+      { label: 'Eat it', effects: { item: { id: 'yeastCake', qty: -1 }, needs: { food: 18 }, log: 'He sighs theatrically and buys works slop. It is a decision you can both live with.' } },
     ],
   },
   {
@@ -190,7 +194,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'ductWater', pool: 'shift', weight: 1, kind: 'kind', when: { jobs: ['ductCrew'] },
+    id: 'ductWater', pool: 'shift', weight: 1, kind: 'kind', cooldownDays: 12, when: { jobs: ['ductCrew'] },
     title: 'A dry flask',
     text: 'The new man beside you on the catwalk has an empty flask and the beginning of a heat headache. The cool tap is a long walk back.',
     choices: [
@@ -215,7 +219,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkTea', pool: 'shift', weight: 1, when: { jobs: ['clerk'] },
+    id: 'clerkTea', pool: 'shift', weight: 1, once: true, when: { jobs: ['clerk'], shiftPhase: 'mid' },
     title: 'The clerks\' tea',
     text: 'At the half-shift the clerks gather for tea in the corridor alcove. It costs a credit, everyone puts one in, and you are, for the first time, asked.',
     choices: [
@@ -224,7 +228,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkFile', pool: 'shift', weight: 0.8, when: { jobs: ['clerk'] },
+    id: 'clerkFile', pool: 'shift', weight: 0.8, once: true, when: { jobs: ['clerk'] },
     title: 'A file from Tallow Row',
     text: 'A residence record crosses your desk: Hive 12, Level −62. The name is someone you used to pass at the tap gallery every morning. The entry is a death, three sixdays old.',
     choices: [
@@ -233,9 +237,9 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkLate', pool: 'shift', weight: 1, when: { jobs: ['clerk'] },
+    id: 'clerkLate', pool: 'shift', weight: 1, when: { jobs: ['clerk'], shiftPhase: 'late' },
     title: 'A stack before you go',
-    text: 'The supervisor sets a stack of permits on your desk ten minutes before the end of shift and says, "Only if you have time."',
+    text: 'The supervisor sets a stack of permits on your desk and says, "Before you go tonight. Only if you have time." It is two hours of shift and rather more than two hours of permits.',
     choices: [
       { label: 'Make time', effects: { minutes: 40, standing: 4, needs: { sleep: -4 }, log: 'You finish the stack. The supervisor collects it without a word, which in Kessendine is a compliment.' } },
       { label: '"I have the express to catch."', effects: { log: '"Of course," she says, in Kessendine, which means something else.' } },
@@ -251,10 +255,85 @@ export const CARDS = [
     ],
   },
   {
-    id: 'porterTip', pool: 'shift', weight: 0.8, kind: 'kind', when: { jobs: ['dayLabour'] },
+    id: 'porterTip', pool: 'shift', weight: 0.8, kind: 'kind', cooldownDays: 6, when: { jobs: ['dayLabour'] },
     title: 'A careful hand',
     text: 'A merchant\'s crate of glassware, handled gently all the way across the plaza. The merchant was watching.',
     choices: [{ label: 'Accept the tip', effects: { credits: 2, log: '"Nobody carries glass like that any more," she says, and presses two credits into your hand.' } }],
+  },
+  {
+    id: 'clerkTeaRound', pool: 'shift', weight: 0.8, when: { jobs: ['clerk'], shiftPhase: 'mid' },
+    title: 'The tea tin',
+    text: 'The tea tin comes round the desks at the half-shift, rattling. A credit in, a cup out. The woman carrying it is already looking at the next desk.',
+    choices: [
+      { label: 'Put in a credit', effects: { credits: -1, needs: { water: 8 }, standing: 1, log: 'Real leaf again. You hold the cup a while after it is empty, for the warmth.' } },
+      { label: 'Shake your head', effects: { log: 'The tin moves on. Nobody minds. Somebody notices.' } },
+    ],
+  },
+  {
+    id: 'clerkPetitioner', pool: 'shift', weight: 1, when: { jobs: ['clerk'] },
+    title: 'At the counter',
+    text: 'A man in work greys from somewhere below has come up to the Annex counter with a form filled in the wrong ink. He has taken a day off to bring it. It will be refused.',
+    choices: [
+      { label: 'Show him how to fill a new one', effects: { minutes: 15, standing: -1, log: 'Fifteen minutes and a borrowed pen. He goes away with the right ink and your desk goes away from you a little.' } },
+      { label: 'Refuse it, as the rules say', effects: { standing: 1, log: 'You stamp it REFUSED · INK. He reads the stamp twice, folds the form very small, and goes.' } },
+    ],
+  },
+  {
+    id: 'clerkStampPad', pool: 'shift', weight: 0.8, when: { jobs: ['clerk'] },
+    title: 'A dry pad',
+    text: 'Your stamp pad has gone dry halfway down a stack. Requisitions for a new one go through a form, which needs a stamp.',
+    choices: [
+      { label: 'Borrow the next desk\'s', effects: { standing: 1, log: 'The clerk at the next desk slides hers over without a word. In Kessendine that is practically a friendship.' } },
+      { label: 'Breathe on it and press hard', effects: { log: 'Grey, faint and legible if you squint. The supervisor squints, and lets it pass.' } },
+    ],
+  },
+  {
+    id: 'ductGauge', pool: 'shift', weight: 1, when: { jobs: ['ductCrew'] },
+    title: 'A gauge in the red',
+    text: 'A pressure gauge on the trunk line has crept into the red and is sitting there, thinking about it. It is three rungs up a ladder with no cage.',
+    choices: [
+      { label: 'Climb up and bleed the valve', effects: { standing: 4, needs: { water: -6 }, log: 'The valve screams, the needle drops, the ladder holds. Dask chalks a tick by your name on the board.' } },
+      { label: 'Call it in', effects: { minutes: 10, log: 'A fitter with a better ladder comes eventually. The needle waits for him, politely.' } },
+    ],
+  },
+  {
+    id: 'ductLagging', pool: 'shift', weight: 0.8, when: { jobs: ['ductCrew'] },
+    title: 'Loose lagging',
+    text: 'A sheet of lagging has come away from a hot duct and hangs by one wire over the catwalk, swinging in the draught at head height.',
+    choices: [
+      { label: 'Wire it back yourself', effects: { standing: 2, needs: { health: -3 }, log: 'You burn two fingers through the gloves and get it tied. Your fingers remember the duct all evening.' } },
+      { label: 'Duck under it and report it', effects: { log: 'You report it. It is still swinging there at the end of shift, and everybody ducks.' } },
+    ],
+  },
+  {
+    id: 'ductSnack', pool: 'shift', weight: 0.8, kind: 'kind', when: { jobs: ['ductCrew'] },
+    title: 'Dask\'s tin',
+    text: 'At the break Crew Chief Dask opens a dented tin of salted algae crackers and holds it out along the catwalk without looking at anyone. "Salt. You sweat it out down here. Eat."',
+    choices: [{ label: 'Take two', effects: { needs: { food: 6 }, regard: { dask: 2 }, log: 'They taste of the sea, which nobody on the crew has seen. Dask counts the tin afterwards, out of habit.' } }],
+  },
+  {
+    id: 'porterSplit', pool: 'shift', weight: 1, when: { jobs: ['dayLabour'] },
+    title: 'A split sack',
+    text: 'A sack of meal splits on the cart and a pale drift runs across the yard. The yard boss looks at the drift, then at you, then at the broom.',
+    choices: [
+      { label: 'Sweep it up', effects: { minutes: 15, log: 'Fifteen minutes with the broom. A woman from the plaza asks if she can have the sweepings, and you let her.' } },
+      { label: '"Not my sack."', effects: { chance: { p: 0.5, effects: { credits: -1, log: 'The yard boss docks you a credit for the meal. It was not your sack. It is your credit.' }, else: { log: 'Somebody else gets the broom. You keep your head down and your crates moving.' } } } },
+    ],
+  },
+  {
+    id: 'porterCart', pool: 'shift', weight: 0.8, when: { jobs: ['dayLabour'] },
+    title: 'The good cart',
+    text: 'There is one cart in the yard whose wheels all turn the same way. An old porter has it, and he is slowing down.',
+    choices: [
+      { label: 'Offer to swap him', effects: { needs: { sleep: -3 }, log: 'He takes your bad cart without argument and says, "Tomorrow, I get here first." He will.' } },
+      { label: 'Wait for him to tire', effects: { log: 'He does not tire. He has been doing this for thirty years, and he knows exactly what you are waiting for.' } },
+    ],
+  },
+  {
+    id: 'porterTally', pool: 'shift', weight: 0.8, kind: 'kind', when: { jobs: ['dayLabour'] },
+    title: 'The tally',
+    text: 'The tally clerk at the gate has marked you down for one crate fewer than you carried. The porter behind you saw it and says so, loudly, before you can.',
+    choices: [{ label: 'Thank him', effects: { log: 'The clerk corrects it with a sigh. The porter shrugs: "Next time, you do it for me." You will.' } }],
   },
 
   // ============================================================================================
@@ -263,10 +342,10 @@ export const CARDS = [
   {
     id: 'placeForSale', pool: 'queue', weight: 1, when: {},
     title: 'A place for sale',
-    text: 'A boy near the front offers to sell you his place in the line for one credit. He has the businesslike air of someone who has queued all morning for exactly this purpose.',
+    text: 'A boy near the front offers to sell you his place in the line for one credit. He has the businesslike air of someone who queues for a living, which he does.',
     choices: [
       { label: 'Pay him 1 cr', effects: { credits: -1, minutes: -20, log: 'He pockets the coin and goes back to the end of the line to start again. An economy.' } },
-      { label: 'Wait your turn', effects: { log: 'He finds another buyer three people back. Commerce finds a way.' } },
+      { label: 'Wait your turn', effects: { log: 'He finds another buyer three people back. Nothing on the Row goes unsold for long.' } },
     ],
   },
   {
@@ -312,7 +391,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'windowShuts', pool: 'queue', weight: 1, kind: 'unkind', when: {},
+    id: 'windowShuts', pool: 'queue', weight: 1, kind: 'unkind', when: { actions: WINDOW_QUEUES },
     title: 'The window shuts',
     text: 'The clerk at the front pulls the shutter down without a word. A card on it says BACK SHORTLY, which is a unit of time with no fixed length.',
     choices: [
@@ -398,7 +477,7 @@ export const CARDS = [
     choices: [{ label: 'Drink it', effects: { needs: { water: 12 }, log: 'The Hydraulic Board will survive. You are not entirely sure about yourself, so this helps.' } }],
   },
   {
-    id: 'foundCoins', pool: 'moment', weight: 0.8, kind: 'kind', when: { places: CORRIDORS },
+    id: 'foundCoins', pool: 'moment', weight: 0.8, kind: 'kind', when: { places: ROW },
     title: 'Coins on the slidewalk',
     text: 'Two credits on the slidewalk, riding along on their own, like passengers. Nobody is reaching for them.',
     choices: [
@@ -446,7 +525,7 @@ export const CARDS = [
     choices: [{ label: 'Thank him', effects: { log: '"It\'s yours," he says, as if that settled it, and in a way it does.' } }],
   },
   {
-    id: 'nameRemembered', pool: 'moment', weight: 0.8, kind: 'kind', when: { places: ROW, minDay: 3 },
+    id: 'nameRemembered', pool: 'moment', weight: 0.8, kind: 'kind', when: { places: ROW, minDay: 3, hours: STALL_HOURS },
     title: 'Your name',
     text: 'The woman at the apothecary stall says your name as you pass, just to say it. You did not know she knew it.',
     choices: [{ label: 'Say hers back', effects: { log: 'You have to read it off the licence by her elbow. She pretends not to notice, which is its own kindness.' } }],
@@ -470,7 +549,7 @@ export const CARDS = [
     choices: [{ label: 'Sit a minute', effects: { minutes: 10, needs: { sleep: 3 }, log: 'You sit. She tells you about her knees. It is very restful.' } }],
   },
   {
-    id: 'panelWave', pool: 'moment', weight: 0.9, kind: 'kind', when: { places: OSTREVANE_CORRIDORS, hours: [5, 7] },
+    id: 'panelWave', pool: 'moment', weight: 0.9, kind: 'kind', when: { places: OSTREVANE_CORRIDORS, hours: [5, 6] },
     title: 'The panels come up',
     text: 'The ceiling strips light in a wave that runs away from you down the corridor at a hundred and twenty metres a second, relay after relay clacking. A child on her father\'s shoulders cheers it, as if it were a race.',
     choices: [{ label: 'Watch it go', effects: { needs: { sleep: 2 }, log: 'You have seen it four thousand times. You watch it anyway.' } }],
@@ -486,8 +565,8 @@ export const CARDS = [
     title: 'The busker',
     text: 'By the express platform a man with a three-string fiddle is playing a tune your mother used to hum when she was cooking. You did not know anyone else knew it.',
     choices: [
-      { label: 'Drop him half a credit', effects: { credits: -0.5, needs: { sleep: 3 }, log: 'He nods without stopping. The tune goes with you onto the car.' } },
-      { label: 'Listen from a distance', effects: { needs: { sleep: 2 }, log: 'You listen until your car comes, and then one car more.' } },
+      { label: 'Drop him half a credit', effects: { credits: -0.5, needs: { sleep: 3 }, log: 'He nods without stopping. The tune goes with you the length of the platform.' } },
+      { label: 'Listen from a distance', effects: { needs: { sleep: 2 }, log: 'You listen through two departures before you remember where you were going.' } },
     ],
   },
   {
@@ -511,13 +590,13 @@ export const CARDS = [
   {
     id: 'liftCrowdRoom', pool: 'moment', weight: 0.8, kind: 'kind', when: { places: ['junction'], hours: [6, 9] },
     title: 'Room for one more',
-    text: 'The express doors are closing on a full car. Someone inside sees you running and holds the door with his whole forearm while the whole car groans at him.',
-    choices: [{ label: 'Squeeze in', effects: { minutes: -5, log: 'You squeeze in. The car is a single warm animal of strangers, and it lets you be part of it.' } }],
+    text: 'The express doors are closing on a full car. A woman is running for it with a child on her hip, and someone inside holds the door with his whole forearm while the whole car groans at him.',
+    choices: [{ label: 'Watch her make it', effects: { log: 'She squeezes in. The car is a single warm animal of strangers, and it has just made room for two more.' } }],
   },
 
   // --- unkind ---
   {
-    id: 'tallyCheck', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ['tallowRow', 'junction'] },
+    id: 'tallyCheck', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ROW },
     title: 'Show your Tally card',
     text: 'A warden stops you in the middle of the slidewalk and holds out his hand. Everyone sees. The slidewalk carries the two of you along together, as if you were a matched pair.',
     choices: [{ label: 'Show it', effects: { minutes: 5, log: 'He looks at it for longer than he needs to, hands it back, and steps off at the next grille without a word.' } }],
@@ -529,13 +608,13 @@ export const CARDS = [
     choices: [{ label: 'Walk on', effects: { minutes: 10, log: 'Ten minutes in a line for nothing. On the Row, that counts as an ordinary afternoon.' } }],
   },
   {
-    id: 'shoved', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ['tallowRow', 'junction'], hours: [5, 9] },
+    id: 'shoved', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ROW, hours: [5, 9] },
     title: 'Off the slidewalk',
     text: 'At rush, a shoulder in a hurry catches yours and you step off the slidewalk at speed, the way you were taught not to.',
     choices: [{ label: 'Pick yourself up', effects: { needs: { health: -2 }, log: 'A scraped palm and somebody\'s apology, thrown back over a shoulder already twenty metres away.' } }],
   },
   {
-    id: 'priceChalk', pool: 'moment', weight: 0.8, kind: 'unkind', when: { places: ROW },
+    id: 'priceChalk', pool: 'moment', weight: 0.8, kind: 'unkind', when: { places: ROW, hours: STALL_HOURS },
     title: 'The chalkboard',
     text: 'At the kiosk by the ramp, the owner rubs out a price and writes a higher one while you are standing in front of it, looking straight at you.',
     choices: [{ label: 'Buy nothing', effects: { log: 'He shrugs. The price stays up. Somebody behind you buys at it.' } }],
@@ -577,7 +656,7 @@ export const CARDS = [
     choices: [{ label: 'Wipe it off', effects: { log: 'Somebody on the upper tier says "sorry," as if it were their pipe. Perhaps it is.' } }],
   },
   {
-    id: 'rudeClerk', pool: 'moment', weight: 0.8, kind: 'unkind', when: { places: ['junction'] },
+    id: 'rudeClerk', pool: 'moment', weight: 0.8, kind: 'unkind', when: { places: ['junction'], hours: STALL_HOURS },
     title: 'The ticket window',
     text: 'The fare clerk calls "next" while you are still asking your question, and the next person steps on your heel.',
     choices: [{ label: 'Step aside', effects: { log: 'You step aside with your question still in your mouth. It tastes of nothing.' } }],
@@ -601,16 +680,16 @@ export const CARDS = [
     choices: [{ label: 'Wait it out', effects: { minutes: 15, log: 'Fifteen minutes on a stair landing with forty strangers, one of whom has brought cards.' } }],
   },
   {
-    id: 'shortChanged', pool: 'moment', weight: 0.9, kind: 'unkind', when: { places: ['junction', 'tallowRow'] },
+    id: 'shortChanged', pool: 'moment', weight: 0.9, kind: 'unkind', when: { places: ['junction', 'tallowRow'], hours: STALL_HOURS },
     title: 'The change',
-    text: 'The kiosk girl counts your change into your palm fast and turns away. It is half a credit short. You are quite sure. She is quite busy.',
+    text: 'You ask the kiosk girl to break a five-credit piece into ones for the meter. She counts them into your palm fast and turns away. It is half a credit short. You are quite sure. She is quite busy.',
     choices: [
       { label: 'Say something', effects: { chance: { p: 0.5, effects: { credits: 0.5, log: 'She counts again, sighs, and hands it over without apology. Correct is correct.' }, else: { minutes: 5, log: 'She insists. You insist. A queue forms. You give up, half a credit poorer and a little older.' } } } },
       { label: 'Let it go', effects: { log: 'Half a credit. You let it go. It stays with you longer than it should.' } },
     ],
   },
   {
-    id: 'neighbourRow', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ['hive'], hours: [18, 23] },
+    id: 'neighbourRow', pool: 'moment', weight: 1, kind: 'unkind', when: { places: ['hive'], hours: [18, 23], home: 'cell' },
     title: 'Through the wall',
     text: 'The couple in 4416-K are having the argument again, the one about his brother. It will go on until two. The walls are 1.8 centimetres thick; you have measured.',
     choices: [{ label: 'Resign yourself', effects: { flag: { noisyNight: true }, log: 'Tonight\'s sleep will be thinner than it ought to be. You know all of the brother\'s faults by now.' } }],
@@ -618,7 +697,7 @@ export const CARDS = [
   {
     id: 'mimicCough', pool: 'moment', weight: 1, kind: 'unkind', when: { places: OSTREVANE_CORRIDORS, coughing: true },
     title: 'The impression',
-    text: 'Two boys on the slidewalk do an impression of your cough, back and forth, to each other, delighted with themselves.',
+    text: 'Two boys leaning on the railing do an impression of your cough, back and forth, to each other, delighted with themselves.',
     choices: [{ label: 'Keep walking', effects: { log: 'They will have their own cough soon enough, down here. You hope it is a mild one.' } }],
   },
   {
@@ -660,18 +739,18 @@ export const CARDS = [
   {
     id: 'odileBorrow', pool: 'npc', weight: 1, when: { places: ['hive'] },
     title: 'Odile asks',
-    text: 'Odile catches you at her door, not quite meeting your eyes. "I hate asking. Two credits, until Quinday. The meter took more than I thought this sixday."',
+    text: 'Odile catches you at her door, not quite meeting your eyes. "I hate asking. Two credits, until my mending money comes in. The meter took more than I thought this sixday."',
     choices: [
-      { label: 'Lend her 2 cr', effects: { credits: -2, regard: { odile: 5 }, flag: { odileOwes: true }, log: '"Quinday," she says firmly, as if you had argued. "Quinday."' } },
-      { label: '"I can\'t this week, Odile."', effects: { regard: { odile: -1 }, log: '"No, of course. I shouldn\'t have." She goes back to her mending with great concentration.' } },
+      { label: 'Lend her 2 cr', effects: { credits: -2, regard: { odile: 5 }, flag: { odileOwes: true }, log: '"Two days," she says firmly, as if you had argued. "Three at the outside."' } },
+      { label: '"I can\'t this sixday, Odile."', effects: { regard: { odile: -1 }, log: '"No, of course. I shouldn\'t have." She goes back to her mending with great concentration.' } },
     ],
   },
   {
     id: 'hollisSign', pool: 'npc', weight: 1, when: { places: ['hive'], weekdays: [5], hours: [8, 12] },
     title: 'The population sign',
-    text: 'Hollis Vane is up a stepladder outside the steward\'s office with a tin of paint and a fine brush, changing the last digit of HIVE 12 · 38,416 RESIDENTS. The ladder wobbles each time he breathes.',
+    text: 'Hollis Vane is up a stepladder outside the steward\'s office with a tin of paint and a fine brush, touching up HIVE 12 · 38,416 RESIDENTS. The number has not changed. The paint has. The ladder wobbles each time he breathes.',
     choices: [
-      { label: 'Hold the ladder (20 min)', effects: { minutes: 20, regard: { hollis: 10 }, log: '"Four births and three departures," he says from the top, not looking down. "Net one. It is important that somebody keeps track." He lets you hand him the brush.' } },
+      { label: 'Hold the ladder (20 min)', effects: { minutes: 20, regard: { hollis: 10 }, log: '"Comings and goings," he says from the top, not looking down. "It came out level. It does, more often than you would think. It is important that somebody keeps track." He lets you hand him the brush.' } },
       { label: 'Wish him good morning', effects: { log: '"Good morning," he says to the sign.' } },
     ],
   },
@@ -727,6 +806,15 @@ export const CARDS = [
     ],
   },
   {
+    id: 'sisterLetter3Managing', pool: 'npc', weight: 1, when: {},
+    title: 'News from Brackwater',
+    text: 'A short letter from your sister. The rent went up. Everyone\'s did. "Ten if you can, nothing if you can\'t, and write either way. The children ask about you. I tell them you are managing."',
+    choices: [
+      { label: 'Send 10 cr', effects: { credits: -10, flag: { sisterHelped: true }, log: 'You send it, and a picture card of the Overlook to show the children what a sky looks like.' } },
+      { label: 'Write either way', effects: { log: 'You write. You tell her the truth about managing, which is that it is mostly arithmetic.' } },
+    ],
+  },
+  {
     id: 'finalWarning', pool: 'npc', weight: 1, when: {},
     title: 'A final warning',
     text: 'The foreman calls you to his desk and does not offer you the chair. "Your standing is in the floor. One more bad shift and I am writing you off the book. I don\'t want to. I will."',
@@ -758,6 +846,23 @@ function storyCard(storyId, first) {
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, key) => (values[key] ?? m));
 
+// 'hollisSign:<births>:<arrivals>:<deaths>:<departures>': the Restday sign, with the sixday's own figures
+// (they come out level; the sign, the board and the census all say 38,416).
+function hollisSignCard(parts) {
+  const base = CARDS.find((card) => card.id === 'hollisSign');
+  const [births, arrivals, deaths, departures] = parts.map((x) => Math.max(0, Number(x) || 0));
+  const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const plural = (n, one, many) => `${WORDS[n] ?? n} ${n === 1 ? one : many}`;
+  const comings = [plural(births, 'birth', 'births'), arrivals ? plural(arrivals, 'new tenant', 'new tenants') : null].filter(Boolean).join(' and ');
+  const goings = [plural(deaths, 'death', 'deaths'), departures ? plural(departures, 'departure', 'departures') : null].filter(Boolean).join(' and ');
+  const said = `"${comings.charAt(0).toUpperCase() + comings.slice(1)}. ${goings.charAt(0).toUpperCase() + goings.slice(1)}," he says from the top, not looking down. "Net nothing. It comes out level more often than you would think. It is important that somebody keeps track." He lets you hand him the brush.`;
+  return {
+    ...base,
+    id: `hollisSign:${parts.join(':')}`,
+    choices: base.choices.map((c, i) => (i === 0 ? { ...c, effects: { ...c.effects, log: said } } : c)),
+  };
+}
+
 function sixdayCard(parts) {
   const [sixday, earned, spent, nights, shifts, passed, spoken, closer] = parts;
   const values = {
@@ -788,5 +893,6 @@ export function cardDef(id) {
     return storyCard(storyId, first);
   }
   if (id.startsWith('sixday:')) return sixdayCard(id.split(':').slice(1));
+  if (id.startsWith('hollisSign:')) return hollisSignCard(id.split(':').slice(1));
   return CARDS.find((card) => card.id === id) ?? null;
 }

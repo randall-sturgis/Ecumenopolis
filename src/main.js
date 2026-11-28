@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CAMERA, RENDER } from './config.js';
 import { Emitter } from './core/events.js';
-import { big, cr, dur, level } from './core/format.js';
+import { big, cr, dur, level, dateLine } from './core/format.js';
 import { createState, select, censusLines } from './sim/index.js';
 import { INTRO_CARDS, NAMES } from './data/text.js';
 import { PlaceManager } from './world/placeManager.js';
@@ -60,12 +60,12 @@ const game = {
     showIntro(0);
   },
 
-  /** Load the autosave ("Wake at the last dawn" / Continue). */
-  continueLife() {
+  /** Load the autosave (Continue), or with { dawn: true } the dawn save ("Wake at the last dawn"). */
+  continueLife({ dawn = false } = {}) {
     resetStage();
     game.mode = 'playing';
     game.audio.start();
-    if (!game.save.load()) {
+    if (!game.save.load({ dawn })) {
       game.ui.showCard({
         kicker: 'Ostrevane Sector',
         title: 'The record is unreadable',
@@ -74,7 +74,7 @@ const game = {
       });
       return;
     }
-    game.ui.say('You pick up the day where you left it.', 'thought');
+    game.ui.say(dawn ? 'Back to the last dawn. The panels are coming up.' : 'You pick up the day where you left it.', 'thought');
   },
 };
 
@@ -100,11 +100,41 @@ function resetStage() {
   game.ui.closePanels();
   game.ui.hideSkip();
   game.ui.hideObserve();
+  game.ui.clearLog(); // the last life's lines are not this one's
   game.driver.rateOverride = null;
+  game.driver.pose = null;
+  // A journey cut short (an ending mid-ride): end the ride scene and its sound with it.
+  const journey = game.travel.moving || game.travel.trip || game.ride.active;
   game.travel.moving = false;
+  game.travel.trip = null;
+  if (journey) {
+    game.ride.finish();
+    game.bus.emit('ride:end', {});
+  }
   game.cameraRig.orbit(false);
   game.player.setPose(null);
   game.ui.fadeIn(0.4);
+}
+
+/**
+ * "Begin a new life" from the title or the pause menu: there is one save, and the new life's first arrival writes
+ * over it, so ask first when there is a life to lose. `onKeep` runs if the player keeps it.
+ */
+function confirmNewLife(name, onKeep = null) {
+  const saved = game.save.read()?.sim;
+  if (!saved || saved.ended) return game.newLife(name);
+  const days = Math.max(1, Math.floor((saved.t ?? 0) / 24) + 1);
+  game.ui.showCard({
+    kicker: 'Ostrevane Sector',
+    title: 'Begin again?',
+    paragraphs: [
+      `${saved.name ?? 'This life'}, ${dateLine(saved.t ?? 0)}, ${days} day${days === 1 ? '' : 's'} in, ${cr(saved.credits ?? 0)} to the name. There is one record, and a new life writes over it. This one will be forgotten.`,
+    ],
+    buttons: [
+      { label: 'Keep this life', run: () => onKeep?.() },
+      { label: 'Begin a new life', run: () => game.newLife(name) },
+    ],
+  });
 }
 
 function showIntro(index) {
@@ -137,9 +167,10 @@ input.onPress('KeyE', () => {
   if (game.mode === 'riding') return game.ride.skip();
   if (game.mode === 'playing' && !ui.isModal) interaction.use();
 });
-for (let n = 1; n <= 9; n++) {
-  input.onPress(`Digit${n}`, () => ui.pressNumber(n));
-  input.onPress(`Numpad${n}`, () => ui.pressNumber(n));
+for (let n = 1; n <= 10; n++) {
+  // 0 is the tenth row (shop menus run to ten).
+  input.onPress(`Digit${n % 10}`, () => ui.pressNumber(n));
+  input.onPress(`Numpad${n % 10}`, () => ui.pressNumber(n));
 }
 input.onPress('Enter', () => ui.confirmCard());
 input.onPress('NumpadEnter', () => ui.confirmCard());
@@ -196,7 +227,7 @@ input.onPress('Escape', () => {
     { label: 'Save now', enabled: true, run: () => ui.toast(game.save.write() ? 'Saved.' : 'Could not save.') },
     { label: game.audio.muted ? 'Sound: off' : 'Sound: on', enabled: true, run: () => ui.toast(game.audio.toggleMute() ? 'Sound off.' : 'Sound on.') },
     { label: `Detail: ${game.quality === 'low' ? 'low' : 'high'}`, enabled: true, run: () => ui.toast(`Detail ${game.places.setQuality(game.quality === 'low' ? 'high' : 'low')}.`) },
-    { label: 'Begin a new life (this one is forgotten)', enabled: true, run: () => game.newLife() },
+    { label: 'Begin a new life (this one is forgotten)', enabled: true, run: () => confirmNewLife() },
   ]);
 });
 
@@ -241,8 +272,13 @@ function currentAq() {
 
 // --- Title -----------------------------------------------------------------------------------
 // Behind the title, the hive well (whatever its builder is today) drifts past.
+// The saved sound and detail settings hold from the title on, whether you continue or begin again.
+game.save.applySettings();
 game.places.load('hive', 'fromRow');
-ui.showTitle({ canContinue: game.save.exists, onBegin: (name) => game.newLife(name), onContinue: () => game.continueLife() });
+function showTitle() {
+  ui.showTitle({ canContinue: game.save.exists, onBegin: (name) => confirmNewLife(name, showTitle), onContinue: () => game.continueLife() });
+}
+showTitle();
 
 // ?smoke=1: the headless smoke run (systems/smoke.js) — every place, every menu row, a tour, 48 h, a save.
 if (new URLSearchParams(location.search).has('smoke')) {
@@ -253,13 +289,21 @@ if (new URLSearchParams(location.search).has('smoke')) {
 // e.g. headless Chrome --screenshot). Skips the title and intro cards; never writes the save.
 const devParams = new URLSearchParams(location.search);
 if (devParams.has('place') && !devParams.has('smoke')) {
+  // The player's real save is never touched: writing is stubbed before the new life's first arrival autosave.
+  game.save.write = () => false;
   game.ui.hideTitle();
   game.newLife('Teo Vey');
   for (let i = 0; i < 12 && game.ui.confirmCard?.() !== false; i++);
-  game.save.write = () => {};
   const ecuApi = window.ecu;
-  ecuApi.goto(devParams.get('place'), devParams.get('entry') ?? undefined);
-  if (devParams.has('hour')) ecuApi.setHour(Number(devParams.get('hour')));
+  const place = devParams.get('place');
+  const entry = devParams.get('entry') ?? undefined;
+  ecuApi.goto(place, entry);
+  if (devParams.has('hour')) {
+    // Hold the body steady through the jump (a long idle jump would otherwise collapse you into the hospital),
+    // then make sure we are still standing in the place asked for.
+    ecuApi.setHour(Number(devParams.get('hour')), { hold: true });
+    if (game.def?.id !== place || game.mode !== 'playing') ecuApi.goto(place, entry);
+  }
   if (devParams.has('vantage')) {
     // The place may still be loading: crane once it has been entered (and now, if it already has).
     const off = game.bus.on('place:entered', () => {
@@ -345,6 +389,19 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Closing or hiding the tab keeps the minute you left at (when calm: not mid-ride, not mid-journey).
+const saveOnLeave = () => {
+  try {
+    game.driver.saveNow('leave');
+  } catch (error) {
+    console.warn('[main] save on leave failed', error);
+  }
+};
+addEventListener('pagehide', saveOnLeave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveOnLeave();
+});
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);

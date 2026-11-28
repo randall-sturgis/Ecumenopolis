@@ -1,6 +1,6 @@
 // Jobs and Exchange postings (§5.7). Owner: P2 — stub from skeleton (final shapes).
 // JobDef: { id, name, placeId, clockHotspot, shift: { start, end, days }, wageCr, soil: { clean, wear },
-//   requires: { garment?, presentable? }, standingStart, cash? }
+//   requires: { garment?, presentable? }, standingStart, cash?, words: { boss, stand } (for the job's own log lines) }
 // Shift hours are Ostrevane time; days are weekday indices (0 Primday … 5 Restday).
 import { JOBS as J, TIME } from '../config.js';
 
@@ -9,26 +9,31 @@ const ALL_DAYS = [0, 1, 2, 3, 4, 5];
 
 export const JOBS = {
   vatTender: {
+    words: { boss: 'the foreman', stand: 'stood at your vat' },
     id: 'vatTender', name: 'Vat tender', placeId: 'vatWorks', clockHotspot: 'timeClock',
     shift: { start: TIME.shifts.dawn[0], end: TIME.shifts.dawn[1], days: WEEKDAYS },
     wageCr: J.wages.vatTender, soil: J.soil.vat, requires: {}, standingStart: J.standingStart, soilKind: 'vat',
   },
   leadTender: {
+    words: { boss: 'the foreman', stand: 'stood at your vat' },
     id: 'leadTender', name: 'Lead tender', placeId: 'vatWorks', clockHotspot: 'timeClock',
     shift: { start: TIME.shifts.dawn[0], end: TIME.shifts.dawn[1], days: WEEKDAYS },
     wageCr: J.wages.leadTender, soil: J.soil.vat, requires: {}, standingStart: J.standingStart, soilKind: 'vat',
   },
   ductCrew: {
+    words: { boss: 'Crew Chief Dask', stand: 'took your place on the catwalk' },
     id: 'ductCrew', name: 'Duct crew', placeId: 'sump', clockHotspot: 'crewClock',
     shift: { start: TIME.shifts.swing[0], end: TIME.shifts.swing[1], days: WEEKDAYS },
     wageCr: J.wages.ductCrew, soil: J.soil.duct, requires: { garment: 'ductCoverall' }, standingStart: J.standingStart, soilKind: 'duct',
   },
   clerk: {
+    words: { boss: 'the supervisor', stand: 'sat at your desk' },
     id: 'clerk', name: 'Clerk, Kessendine Records Annex', placeId: 'kessendine', clockHotspot: 'annexDesk',
     shift: { start: TIME.shifts.clerk[0], end: TIME.shifts.clerk[1], days: WEEKDAYS },
     wageCr: J.wages.clerk, soil: J.soil.clerk, requires: { presentable: J.clerk.presentable }, standingStart: J.standingStart, soilKind: 'clerk',
   },
   dayLabour: {
+    words: { boss: 'the yard boss', stand: 'carried your crates' },
     id: 'dayLabour', name: 'Day labour, porterage', placeId: 'exchange', clockHotspot: 'porterYard',
     shift: { start: TIME.dayLabourShifts[0][0], end: TIME.dayLabourShifts[0][1], days: ALL_DAYS, alt: TIME.dayLabourShifts[1] },
     wageCr: J.wages.dayLabour, soil: J.soil.dayLabour, requires: {}, standingStart: 0, soilKind: 'dayLabour', cash: true,

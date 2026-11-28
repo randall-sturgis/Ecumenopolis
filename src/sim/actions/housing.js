@@ -10,7 +10,7 @@ import { cr, clock } from '../../core/format.js';
 import { weekdayOf } from '../clock.js';
 import { toTenths, debtLines, totalDebt } from '../economy.js';
 import {
-  payRent, prepay, canPrepay, canGrace, grantGrace, moveToLantern, owed, rentCr, reRentTenths, dueAtH, statusLine,
+  payRent, prepay, canPrepay, feeOwedHoused, canGrace, grantGrace, moveToLantern, owed, rentCr, reRentTenths, dueAtH, statusLine,
 } from '../housing.js';
 
 const TIME_SIXDAY = TIME.hoursPerSixday;
@@ -29,7 +29,7 @@ function rentLabel(state) {
 
 function rentDueCr(state) {
   const h = state.housing;
-  if (h.status === 'housed') return rentCr(state);
+  if (h.status === 'housed') return rentCr(state) + feeOwedHoused(state) / 10;
   if (h.status === 'evicted' || !h.home) return reRentTenths(state) / 10;
   return owed(state).total / 10;
 }
@@ -48,7 +48,7 @@ register({
   },
   detail: (state) => {
     const h = state.housing;
-    if (h.status === 'housed') return `Covers to ${weekdayOf(h.paidUntilH + TIME_SIXDAY)} ${clock(h.paidUntilH + TIME_SIXDAY)}`;
+    if (h.status === 'housed') return `Covers to ${weekdayOf(h.paidUntilH + TIME_SIXDAY)} ${clock(h.paidUntilH + TIME_SIXDAY)}${feeOwedHoused(state) ? ` · with the ${cr(feeOwedHoused(state))} late fee` : ''}`;
     if (h.status === 'evicted' || !h.home) return `Deposit ${HOUSING.reRentDepositCr} + a sixday`;
     const o = owed(state);
     const bits = [`${o.sixdays} sixday${o.sixdays > 1 ? 's' : ''} ${cr(o.rent)}`];

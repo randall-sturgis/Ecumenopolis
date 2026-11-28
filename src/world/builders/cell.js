@@ -3,7 +3,8 @@
 //
 // Frame: floor at y = 0, the cell centred on x/z. The door is in the +z wall (it opens onto the gallery); the bunk
 // runs along the −x wall; the main axis −z points at the back wall with the terminal and the vent register.
-// The camera is fixed in the high corner over the door, looking in.
+// The camera is fixed in the high back corner over the terminal, looking toward the door; Observe looks back in
+// from the corner over the door.
 import * as THREE from 'three';
 import { CAMERA } from '../../config.js';
 import { localHour, weekdayOf } from '../../sim/index.js';
@@ -253,7 +254,11 @@ export function build(def, kit, rng) {
   for (const h of def.hotspots ?? []) if (!anchors[h.id]) anchors[h.id] = { x: mid, y: 0, z: 0, heading: Math.PI, radius: 0.6 };
   for (const e of def.exits ?? []) if (!anchors[e.id]) anchors[e.id] = { ...anchors.door };
 
-  // --- Camera: fixed in the high corner over the door ---------------------------------------------------
+  // --- Camera: fixed in the high back corner over the terminal, looking toward the door ---------------------
+  // The door (the only way out) and its status light, the shelf, the hook and the bunk are all in frame from here;
+  // the over-the-door corner is kept for Observe (Q), which looks back in at the terminal, the vent and the bunk.
+  // A wide lens: at the default 62° Teo, a metre from the eye, fills the frame and hides the room.
+  const fixedCam = { pos: [hx - 0.1, H - 0.1, -hz + 0.1], look: [-hx * 0.3, 0.35, hz], fov: 92 };
   const vantage = { pos: [hx - 0.12, H - 0.16, hz - 0.1], look: [-hx * 0.35, 0.55, -hz + 0.2] };
   anchors.vantage = { x: vantage.pos[0], y: vantage.pos[1], z: vantage.pos[2], heading: Math.PI, radius: 0 };
 
@@ -285,7 +290,7 @@ export function build(def, kit, rng) {
     lights: { hemi, points: [lamp, glowLight], stripMaterials: [strip.material], hemiScale: lantern ? 2.4 : 2.1, minIntensity: 0.85 },
     fog: { color: P.haze, density: 0.004, phaseMix: 0.2 },
     far: 60,
-    camera: { min: 0.5, max: 1.2, minPitch: CAMERA.pitchDeg[0] * DEG, maxPitch: CAMERA.pitchDeg[1] * DEG, fixed: { pos: vantage.pos, look: vantage.look } },
+    camera: { min: 0.5, max: 1.2, minPitch: CAMERA.pitchDeg[0] * DEG, maxPitch: CAMERA.pitchDeg[1] * DEG, fixed: fixedCam },
     vantage,
     sync,
     update(dt, t) {

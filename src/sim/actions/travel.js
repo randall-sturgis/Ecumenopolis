@@ -4,7 +4,7 @@ import { register, ok, fail, checkRequirement } from './registry.js';
 import { PLACES } from '../../data/places.js';
 import { TRAVEL, CLOTHING } from '../../config.js';
 import { cr, dur, clock, level } from '../../core/format.js';
-import { canAfford, toTenths } from '../economy.js';
+import { canAfford, toTenths, earnTenths } from '../economy.js';
 import { localHour } from '../clock.js';
 import { presentable } from '../clothing.js';
 import { route, routeProblem, habitDestinations, legFare, exitOf } from '../routes.js';
@@ -171,10 +171,20 @@ register({
   // (the stage's Esc offers it for exactly these three activities).
   requires: (state) => (state.busy && ['queue', 'wait', 'sit'].includes(state.busy.activity)) || 'Nothing to give up.',
   start: (state) => {
-    const { actionId, activity } = state.busy;
+    const { actionId, activity, paidTenths, label } = state.busy;
     state.busy = null;
-    const text = activity === 'queue' ? 'You leave the line. The time is gone either way.' : 'You get up and go on.';
-    return ok(text, { events: [{ type: 'busy', phase: 'abandoned', actionId }] });
+    const events = [{ type: 'busy', phase: 'abandoned', actionId }];
+    let text = activity === 'queue' ? 'You leave the line. The time is gone either way.' : 'You get up and go on.';
+    // A service paid for up front but not yet given (a permit, a class, the exam, a wash, a stake) comes back.
+    if (paidTenths > 0) {
+      const reason = `Refund: ${label ?? actionId}`;
+      earnTenths(state, paidTenths, reason);
+      events.push({ type: 'money', delta: paidTenths, reason });
+      text = activity === 'queue'
+        ? `You leave the line. The clerk slides your ${cr(paidTenths)} back; the time is gone either way.`
+        : `You get up and go, and take your ${cr(paidTenths)} back with you.`;
+    }
+    return ok(text, { events });
   },
 });
 

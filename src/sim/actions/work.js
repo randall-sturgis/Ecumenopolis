@@ -237,6 +237,10 @@ register({
   },
   activity: 'queue',
   pose: 'queue',
+  // The porter yard's drum keeps its own hours (labourDraw: names go in from 05:00 for the 06:00 draw),
+  // not the Exchange windows' 06:00–18:00.
+  ignoreHours: true,
+  noQueueCards: true, // a lottery, not a line: no clerk's shutter, no places for sale, no moving the draw
   requires: (state) => {
     if (state.job.shift) return 'You are on shift.';
     const d = labourDraw(state);
@@ -261,6 +265,7 @@ register({
 const SP = ECON;
 register({
   id: 'exchange:sponsor',
+  refundOnAbandon: true, // paid up front, given at completion
   label: (state, ctx) => (ctx.kind === 'permit' ? `Buy the Upperside permit · ${SP.uppersidePermit} cr` : 'Ask for a sponsor stamp'),
   costCr: (state, ctx) => (ctx.kind === 'permit' ? SP.uppersidePermit : 0),
   minutes: X.sponsorMinutes,
@@ -301,6 +306,8 @@ const classTodayOk = (state) => {
 
 register({
   id: 'class:attend',
+  restful: false, // seated, but awake and working: the ordinary awake drain on sleep
+  refundOnAbandon: true, // paid up front, given at completion
   label: (state) => `Clerical class ${Math.min(C.classes, state.job.classes + 1)} of ${C.classes}`,
   costCr: C.classCr,
   ignoreHours: true, // the Exchange window shuts at 18:00; the classroom upstairs opens then
@@ -329,6 +336,7 @@ register({
 
 register({
   id: 'study',
+  restful: false, // seated, but awake and working: the ordinary awake drain on sleep
   label: 'Study for the exam',
   minutes: C.studyHours * 60,
   activity: 'sit',
@@ -349,6 +357,8 @@ register({
 
 register({
   id: 'exam:sit',
+  restful: false, // seated, but awake and working: the ordinary awake drain on sleep
+  refundOnAbandon: true, // paid up front, given at completion
   label: 'Sit the clerical exam',
   costCr: C.exam.costCr,
   minutes: (state) => {

@@ -31,6 +31,8 @@ const HUD_HZ = 4;
 const LOG_LINES = 6;
 const SIGNS = 3; // how many exits the signage strip shows
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+const RIDE_LINE = { express: 'Ring Line', lift: 'Lift', freight: 'Freight lift', walk: 'On foot', habit: 'By habit' };
+const BAD_AIR = ['D', 'E'];
 
 const KEY_TABLE = [
   ['W A S D', 'walk · Shift hurries'], ['drag / arrows', 'look · wheel zooms'], ['E', 'use what is in front of you'],
@@ -94,7 +96,7 @@ export function needEffects(id, value, state) {
     case 'employment':
       if (state?.job?.id) {
         if (value < 15) out.push('A final warning is coming. At 0 you are dismissed.');
-        else if (value >= 80) out.push('The foreman offers overtime and a free advance.');
+        else if (value >= 80 && ['vatTender', 'leadTender'].includes(state.job.id)) out.push('The foreman offers overtime and a free advance.');
       } else if (value < 30) out.push('At 0: a vagrancy notice and a 20 cr fine.');
       break;
     case 'health':
@@ -204,7 +206,7 @@ export class UI {
         <div id="prompt"><div class="prompt-main"></div><div class="prompt-sub"></div></div>
         <div id="toasts"></div>
         <div id="banner"><div class="banner-kicker"></div><div class="banner-name"></div></div>
-        <div id="keys"><kbd>E</kbd>use <kbd>Q</kbd>observe <kbd>Tab</kbd>pockets <kbd>T</kbd>tally <kbd>L</kbd>ledger <kbd>J</kbd>journal <kbd>N</kbd>news <kbd>M</kbd>map <kbd>Esc</kbd>pause</div>
+        <div id="keys"></div>
       </div>
       <div id="fade"><span id="fade-text"></span></div>
       <div id="observe" hidden><div class="observe-inner"><div class="kicker" id="observe-kicker"></div><p id="observe-text"></p><div id="observe-numbers"></div><p class="hint"><kbd>Q</kbd>or <kbd>Esc</kbd>to come back</p></div></div>
@@ -224,7 +226,7 @@ export class UI {
       </div>
       <div class="overlay" id="card" hidden><div class="card-inner">
         <div class="kicker" id="card-kicker"></div><h1 id="card-title"></h1><div id="card-text"></div>
-        <div class="footnote" id="card-footnote"></div><div id="card-buttons"></div>
+        <div class="footnote" id="card-footnote"></div><div id="card-buttons"></div><div id="card-hint"></div>
       </div></div>
       <div class="overlay" id="title" hidden><div class="title-inner">
         <div class="kicker">Trantor · Ostrevane Sector · Level −62 · ${escapeHtml(TIME.yearLabel)}</div>
@@ -233,14 +235,14 @@ export class UI {
         <div class="title-census"><span id="title-planet"></span><small>people under the metal. One of them is about to wake up.</small></div>
         <label class="name-field">Your name <input id="title-name" maxlength="28" spellcheck="false" autocomplete="off" /></label>
         <div id="title-buttons"></div>
-        <p class="controls-brief"><kbd>W A S D</kbd>walk <kbd>drag</kbd>look <kbd>E</kbd>use <kbd>Q</kbd>observe <kbd>Tab</kbd>pockets <kbd>M</kbd>map <kbd>Esc</kbd>pause</p>
+        <p class="controls-brief"><kbd>W A S D</kbd>walk <kbd>drag</kbd>look <kbd>E</kbd>use <kbd>F</kbd>mask <kbd>H</kbd>a known route, by habit <kbd>Q</kbd>observe <kbd>Tab</kbd>pockets <kbd>M</kbd>map <kbd>Esc</kbd>pause · all keys</p>
       </div></div>`;
 
     const ids = ['hud', 'clock', 'clock-date', 'clock-time', 'clock-phase', 'clock-local', 'signage', 'census', 'census-place', 'census-count',
       'census-planet', 'credits', 'debt', 'obligation', 'needs', 'status', 'need-tip', 'log', 'prompt', 'toasts', 'banner', 'vignette', 'fade', 'fade-text',
       'observe', 'observe-kicker', 'observe-text', 'observe-numbers', 'skip', 'skip-kicker', 'skip-label', 'skip-clock', 'skip-left', 'skip-needs', 'skip-stop',
-      'panel-menu', 'menu-title', 'menu-lines', 'menu-options', 'menu-extra', 'card', 'card-kicker', 'card-title', 'card-text', 'card-footnote', 'card-buttons',
-      'title', 'title-name', 'title-buttons', 'title-planet', 'topline'];
+      'panel-menu', 'menu-title', 'menu-lines', 'menu-options', 'menu-extra', 'card', 'card-kicker', 'card-title', 'card-text', 'card-footnote', 'card-buttons', 'card-hint',
+      'title', 'title-name', 'title-buttons', 'title-planet', 'topline', 'keys'];
     this.nodes = Object.fromEntries(ids.map((id) => [id, this.root.querySelector(`#${id}`)]));
     this.bars = Object.fromEntries(BARS.map(([id]) => [id, this.root.querySelector(`[data-need="${id}"]`)]));
     this.skipBar = this.root.querySelector('.skip-bar i');
@@ -306,6 +308,7 @@ export class UI {
     });
     bus.on('game:ended', ({ id }) => {
       this.endingId = id;
+      this.tripMode = null; // a journey cut short by the ending was never made
     });
     bus.on('sim:money', ({ delta }) => this.#moneyDelta(delta));
     bus.on('sim:need', ({ need, level: lvl }) => {
@@ -316,6 +319,35 @@ export class UI {
       bar.classList.add('jolt');
     });
     bus.on('skip:start', () => this.panels?.markDirty?.());
+    // One-time teaching (per life): habit travel after the first trip made by hand, the mask in bad air.
+    bus.on('ride:start', ({ mode } = {}) => {
+      this.tripMode = mode ?? null;
+    });
+    bus.on('place:entered', ({ def }) => {
+      const mode = this.tripMode;
+      this.tripMode = null;
+      setTimeout(() => this.#teach(def, mode), 2600); // after the place banner has had its moment
+    });
+  }
+
+  /** Hints the key strip alone does not carry, each once per life (keyed by the life's seed). */
+  #teach(def, mode) {
+    const { game } = this;
+    const state = game.sim;
+    if (!state || !def || game.mode !== 'playing' || this.titleShown || game.def !== def) return;
+    const taught = (this.taught && this.taught.seed === state.seed) ? this.taught : (this.taught = { seed: state.seed });
+    // After the first real journey by hand (a ride: the commute is made of them), not the first step out the door.
+    if (['express', 'lift', 'freight'].includes(mode) && !taught.habit) {
+      taught.habit = true;
+      this.say('You know the way now. Next time, H goes by habit: any route you have made by hand, in one go.', 'hint');
+      return;
+    }
+    const mask = state.inventory?.mask;
+    const air = safe(() => select.airGrade(state), null);
+    if (!taught.mask && mask?.owned && !mask.on && mask.cartridgeHours > 0 && BAD_AIR.includes(air?.grade)) {
+      taught.mask = true;
+      this.say(`The air here is ${air.grade}. F puts your mask on (and takes it off again).`, 'hint');
+    }
   }
 
   // --- State -----------------------------------------------------------------------------------
@@ -399,6 +431,15 @@ export class UI {
     const seconds = 8 + text.length * 0.06;
     setTimeout(() => line.classList.add('fading'), seconds * 1000);
     setTimeout(() => line.remove(), seconds * 1000 + 1600);
+  }
+
+  /** Empty the message log (a new life, or a load: the old lines belong to another day). */
+  clearLog() {
+    this.nodes.log.replaceChildren();
+    this.nodes.toasts.replaceChildren();
+    this.lastSaid = null;
+    this.lastSaidAt = 0;
+    this.tripMode = null;
   }
 
   /** A short note in the middle of the screen (results, refusals). */
@@ -499,6 +540,7 @@ export class UI {
     const pause = title === 'Paused';
     const panel = this.nodes['panel-menu'];
     panel.classList.toggle('pause', pause);
+    panel.classList.toggle('long', options.length > 8); // tighter rows so a ten-item stall fits a 720p screen
     this.nodes['menu-title'].textContent = title;
     this.nodes['menu-lines'].innerHTML = lines.filter(Boolean).map((line) => `<p>${escapeHtml(line)}</p>`).join('');
     this.nodes['menu-options'].innerHTML = options.map((option, i) => {
@@ -511,14 +553,16 @@ export class UI {
         if (option.timeText) facts.push(`<span class="fact time">${escapeHtml(option.timeText)}</span>`);
       }
       if (option.detail) facts.push(`<span class="fact effect">${escapeHtml(option.detail)}</span>`);
-      const key = i < 9 ? `<kbd>${i + 1}</kbd>` : '<kbd> </kbd>';
+      const key = i < 9 ? `<kbd>${i + 1}</kbd>` : i === 9 ? '<kbd>0</kbd>' : '<kbd> </kbd>';
       return `<button data-option="${i}" class="${option.enabled ? '' : 'unavailable'}" ${option.enabled ? '' : 'aria-disabled="true"'}>
         ${key}<span class="option-label">${escapeHtml(option.label)}</span>
         ${facts.length ? `<span class="option-facts">${facts.join('<i>·</i>')}</span>` : ''}
         ${!option.enabled && option.reason ? `<span class="option-reason">${escapeHtml(option.reason)}</span>` : ''}
       </button>`;
     }).join('');
-    this.nodes['menu-extra'].innerHTML = pause ? this.#pauseExtra() : '';
+    // Past ten rows the digits run out: say how to reach the rest (the list scrolls).
+    const more = options.length > 10 ? '<p class="menu-more"><kbd>↑</kbd><kbd>↓</kbd>and <kbd>Enter</kbd>for the rest · the list scrolls</p>' : '';
+    this.nodes['menu-extra'].innerHTML = pause ? this.#pauseExtra() : more;
     this.menuIndex = null;
   }
 
@@ -550,7 +594,7 @@ export class UI {
     option.run?.();
   }
 
-  /** Number keys: pick from an open menu, or a card's choice. */
+  /** Number keys: pick from an open menu, or a card's choice (0 is the tenth row). */
   pressNumber(n) {
     if (this.card) {
       this.nodes['card-buttons'].querySelectorAll('button')[n - 1]?.click();
@@ -577,6 +621,8 @@ export class UI {
     this.nodes['card-footnote'].innerHTML = ending ? this.#lifeSummary() : escapeHtml(footnote);
     const choices = (buttons ?? [{ label: button, run: null }]).map((choice, i) => (choice.detail || !cardId ? choice : { ...choice, detail: choiceCosts(cardId, i) }));
     this.nodes['card-buttons'].innerHTML = '';
+    this.nodes['card-hint'].textContent = '';
+    this.nodes['card-hint'].classList.remove('flash');
     this.nodes.banner.classList.remove('shown');
     this.nodes['card-buttons'].classList.toggle('stacked', choices.length > 1);
     choices.forEach((choice, i) => {
@@ -614,12 +660,27 @@ export class UI {
     ].map((line) => `<div>${line}</div>`).join('');
   }
 
-  /** Enter or Space presses a lone card button (cards with several choices want a number or a click). */
+  /**
+   * Enter or Space presses a lone card button. Cards with several choices want a number or a click: the same
+   * Space that taps through the intro must never pick the first (often the risky) choice for you, so it only
+   * flashes the hint. Returns true if a button was pressed.
+   */
   confirmCard() {
     if (!this.card) return false;
     const buttons = this.nodes['card-buttons'].querySelectorAll('button:not([disabled])');
-    if (buttons.length >= 1) buttons[0].click();
-    return true;
+    if (buttons.length === 1) {
+      buttons[0].click();
+      return true;
+    }
+    if (buttons.length > 1) {
+      const count = this.nodes['card-buttons'].querySelectorAll('button').length;
+      const hint = this.nodes['card-hint'];
+      hint.textContent = `Choose ${Array.from({ length: count }, (_, i) => i + 1).join(count > 2 ? ', ' : ' or ').replace(/, (\d+)$/, ' or $1')}, or click.`;
+      hint.classList.remove('flash');
+      void hint.offsetWidth;
+      hint.classList.add('flash');
+    }
+    return false;
   }
 
   get isCardOpen() {
@@ -731,6 +792,7 @@ export class UI {
       if (this.skip || this.game.mode === 'riding') this.nodes['clock-time'].textContent = clock(state.t);
       this.nodes.hud.classList.toggle('modal', this.isModal);
       this.nodes.hud.classList.toggle('ended', this.game.mode === 'ended');
+      this.nodes.hud.classList.toggle('riding', this.game.mode === 'riding');
     }
 
     this.hudTimer = Math.min(this.hudTimer - dt, 1 / HUD_HZ);
@@ -752,8 +814,7 @@ export class UI {
       bar.querySelector('.need-value').textContent = Math.round(info.value);
       bar.classList.toggle('warn', info.value < NEEDS.warn && info.value >= NEEDS.critical);
       bar.classList.toggle('critical', info.value < NEEDS.critical);
-      const labelText = id === 'employment' ? info.label ?? (state.job?.id ? 'Standing' : 'Registration') : label;
-      bar.querySelector('.need-label').textContent = labelText;
+      bar.querySelector('.need-label').textContent = barLabel(id, label, info, state);
       bar.dataset.reason = info.reason || '';
     }
     this.needsCache = needs;
@@ -781,8 +842,16 @@ export class UI {
     this.nodes.obligation.textContent = asText(obligation);
     const urgent = obligation && typeof obligation === 'object' && obligation.inHours != null
       && ((obligation.kind === 'shift' && obligation.inHours < 1 && obligation.inHours > 0) || (obligation.kind === 'rent' && obligation.inHours < 24));
-    this.nodes.obligation.classList.toggle('urgent', Boolean(urgent));
-    this.nodes.obligation.classList.toggle('overdue', Boolean(obligation?.kind === 'rent' && obligation.inHours < 0));
+    this.nodes.obligation.classList.toggle('urgent', Boolean(urgent || obligation?.urgent));
+    this.nodes.obligation.classList.toggle('overdue', Boolean((obligation?.kind === 'rent' && obligation.inHours < 0) || obligation?.overdue));
+
+    // The log never climbs over the needs panel: it keeps the room below it (the oldest lines go first).
+    const needsBottom = this.nodes.needs.getBoundingClientRect().bottom;
+    const room = Math.max(34, Math.floor(innerHeight - 36 - needsBottom - 10));
+    if (room !== this.logRoom) {
+      this.logRoom = room;
+      this.nodes.log.style.maxHeight = `${room}px`;
+    }
 
     // The signs hang just under the clock plate, however tall it is today.
     const plate = this.nodes.topline.offsetHeight;
@@ -791,8 +860,18 @@ export class UI {
       this.nodes.signage.style.top = `${plate + 8}px`;
     }
 
-    // Where you are, and how many others are.
-    if (def) {
+    this.#updateKeys(state);
+
+    // Where you are, and how many others are; on the move, where you are going.
+    const trip = game.mode === 'riding' ? game.travel?.trip : null;
+    if (trip?.to) {
+      const from = PLACES[trip.from];
+      const to = PLACES[trip.to];
+      const levels = from?.level != null && to?.level != null && from.level !== to.level ? ` · Lv ${level(from.level)} → ${level(to.level)}` : '';
+      this.nodes['census-place'].innerHTML = `<b>${escapeHtml(RIDE_LINE[trip.mode] ?? 'Travelling')}</b> · ${escapeHtml(from?.name ?? trip.from)} → ${escapeHtml(to?.name ?? trip.to)}${escapeHtml(levels)}`;
+      const busy = state.busy;
+      this.nodes['census-count'].textContent = busy?.untilH > state.t ? `${dur((busy.untilH - state.t) * 60)} to go` : '';
+    } else if (def) {
       const census = safe(() => select.placeCensus(state), null);
       const grade = safe(() => select.airGrade(state), null);
       const aq = census?.aq ?? grade?.aq ?? def.aq;
@@ -817,6 +896,41 @@ export class UI {
       const filter = grey ? `grayscale(${(0.45 + clamp((15 - health) / 15) * 0.5).toFixed(2)})` : '';
       if (canvas.style.filter !== filter) canvas.style.filter = filter;
     }
+  }
+
+  /** The key strip: the everyday keys, plus the ones that matter here and now (F in bad air, H with a route). */
+  #updateKeys(state) {
+    const { game } = this;
+    let keys;
+    if (game.mode === 'riding') {
+      keys = game.ride?.active && game.ride?.skippable ? [['E', 'skip the ride']] : [];
+    } else if (game.mode !== 'playing') {
+      keys = [];
+    } else {
+      const mask = state.inventory?.mask;
+      const air = safe(() => select.airGrade(state), null);
+      const bad = BAD_AIR.includes(air?.grade);
+      keys = [['E', 'use']];
+      if (mask?.owned && (mask.on || bad)) keys.push(['F', mask.on ? 'mask off' : 'mask on', !mask.on && bad && mask.cartridgeHours > 0 ? 'hot' : '']);
+      if (this.#habitHere(state)) keys.push(['H', 'by habit']);
+      keys.push(['R', 'sleep'], ['Z', 'wait'], ['Q', 'observe'], ['Tab', 'pockets'], ['T', 'tally', 'aux'], ['L', 'ledger', 'aux'], ['J', 'journal', 'aux'], ['N', 'news', 'aux'], ['M', 'map'], ['Esc', 'pause']);
+    }
+    const html = keys.map(([key, label, tone]) => `<span class="${tone ?? ''}"><kbd>${escapeHtml(key)}</kbd>${escapeHtml(label)}</span>`).join(' ');
+    if (html !== this.keysHtml) {
+      this.keysHtml = html;
+      this.nodes.keys.innerHTML = html;
+    }
+  }
+
+  /** Is there a known route to go by habit from here? (Cached per place and per count of known routes.) */
+  #habitHere(state) {
+    const edges = Object.keys(state.known?.edges ?? {}).length;
+    const key = `${this.game.def?.id}|${edges}|${state.seed}`;
+    if (key !== this.habitKey) {
+      this.habitKey = key;
+      this.habitOk = edges > 0 && safe(() => this.game.interaction.optionsAt(undefined).some((o) => o.id === 'travel:habit' && o.enabled !== false), false);
+    }
+    return this.habitOk;
   }
 
   #updateStatus(state) {
@@ -912,9 +1026,13 @@ export class UI {
     } else {
       this.nodes['skip-left'].textContent = '';
     }
-    // The bars move: each need with what it has gained or lost since the skip began.
-    for (const [id] of BARS) {
+    // The bars move: each need with what it has gained or lost since the skip began. Labelled as on the HUD.
+    const needs = this.needsCache ?? safe(() => select.needs(state), null);
+    for (const [id, label] of BARS) {
       const row = this.skipNeedRows[id];
+      const name = barLabel(id, label, needInfo(needs, id, state), state);
+      const span = row.querySelector('span');
+      if (span.textContent !== name) span.textContent = name;
       const value = state.needs?.[id] ?? 0;
       const start = this.skip.startNeeds?.[id] ?? value;
       const delta = Math.round(value - start);
@@ -954,6 +1072,11 @@ export function needInfo(needs, id, state) {
   return { value: state.needs?.[id] ?? 0 };
 }
 
+/** A bar's label: the fixed one, except the employment bar, which the sim names (Standing or Registration). */
+function barLabel(id, label, info, state) {
+  return id === 'employment' ? info?.label ?? (state.job?.id ? 'Standing' : 'Registration') : label;
+}
+
 /** What a card choice plainly costs (credits, minutes) from data/cards.js — never its chances. */
 function choiceCosts(cardId, index) {
   try {
@@ -961,7 +1084,8 @@ function choiceCosts(cardId, index) {
     const effects = def?.choices?.[index]?.effects ?? {};
     const parts = [];
     if (typeof effects.credits === 'number' && effects.credits) parts.push(`${effects.credits > 0 ? '+' : '−'}${cr(Math.abs(Math.round(effects.credits * 10)))}`);
-    if (typeof effects.minutes === 'number' && effects.minutes) parts.push(`${dur(effects.minutes)}`);
+    // Negative minutes are time given back (a shorter queue): say so, never '0m'.
+    if (typeof effects.minutes === 'number' && effects.minutes) parts.push(effects.minutes < 0 ? `saves ${dur(-effects.minutes)}` : dur(effects.minutes));
     return parts.join(' · ');
   } catch {
     return '';

@@ -551,6 +551,7 @@ export class Audio {
     });
     bus.on('ride:start', (e) => this.#startRide(e ?? {}));
     bus.on('ride:end', () => this.#stopRide());
+    bus.on('game:ended', () => this.#stopRide(true)); // an ending mid-ride takes the ride's sound with it
     bus.on('ui:panel', () => this.cue('click'));
     bus.on('card:chosen', () => this.cue('click'));
     bus.on('sim:money', (e) => {

@@ -119,13 +119,13 @@ export const ARC_DONE = {
 export const ENDINGS = {
   register: {
     title: 'Entered in the register',
-    text: 'Resident 4417-K, Tallow Row, Ostrevane: entered in the sector register. Trantor recorded some 51,000 deaths that hour.',
+    text: 'One resident of Ostrevane Sector, Tally number and all: entered in the sector register. Trantor recorded some 51,000 deaths that hour.',
     corvel: 'On Restday, Corvel writes your name on the hive\'s name board, in the careful capitals of a man who has done it before, and sits a while with the chalk in his hand.',
   },
   outshipped: {
     title: 'Outshipped',
     text: 'The Emigration Bureau settles your debts against an indenture: eleven years on an outworld grain farm, passage included. ' +
-      'Cell 4417-K is let by Primday. On the far world there is a sky every day, and nobody there has heard of Tallow Row.',
+      'By Primday your Tally card is void and your name is off the Row. On the far world there is a sky every day, and nobody there has heard of Tallow Row.',
   },
   buttons: { wake: 'Wake at the last dawn', anew: 'Begin a new life' },
 };
@@ -189,7 +189,7 @@ export const COIN_LINES = [
 export const PLAQUE = [
   'SENNET SPIRE OVERLOOK · LEVEL −3',
   'From this gallery a resident of Ostrevane may see the dome skin of Trantor to a horizon of some 70 kilometres.',
-  'The bright point to the north-west is the Palatine Reach, 3,140 km.',
+  'Beyond it, the bright point to the north-west is the glow over the Palatine Reach, 3,140 km, whose lights carry over the curve.',
   'The sky above you is real. Its weather is not regulated by any office. Visitors are asked not to rely on it.',
   'Dedicated in the 11,904th year of the Empire, by subscription of the residents of Ostrevane, who wished to see it.',
 ];
@@ -236,9 +236,15 @@ export const THEFT = {
   warned: 'Wick appears at your elbow. "Pocket," he says, and a hand behind you withdraws into the crowd. He is gone before you can thank him.',
 };
 
-// The census night (§8.4).
+// Your door, by home (the cell builders draw the same numbers), and the next door along.
+export const HOME_DOORS = {
+  cell: { door: '4417-K', next: '4418-K' },
+  lanternCell: { door: '0212-C', next: '0213-C' },
+};
+
+// The census night (§8.4).  {next} is the next door along from yours.
 export const CENSUS_LINES = {
-  counted: 'A census clerk knocks, checks your face against the Tally, says "Present," and moves on to 4418-K. You have been counted.',
+  counted: 'A census clerk knocks, checks your face against the Tally, says "Present," and moves on to {next}. You have been counted.',
   fined: 'You were not home for the census. A fine of {fine} has been entered against your Tally.',
 };
 

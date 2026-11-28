@@ -2,7 +2,7 @@
 // across the Imperial wire, the sector bulletin and the row noticeboard. Event announcements and notices
 // are posted by sim/events.js as they happen; dailyNews() tops the day up from the templates.
 import { TEMPLATES } from '../data/news.js';
-import { SECTORS, OFFICES, WORLDS, IMPERIAL_DISTRICT, RESIDENT_NAMES, RING_STOPS } from '../data/sectors.js';
+import { FAR_SECTORS, OFFICES, WORLDS, IMPERIAL_DISTRICT, RESIDENT_NAMES, RING_STOPS } from '../data/sectors.js';
 import { NEWS } from '../config.js';
 import { big, level as levelText } from '../core/format.js';
 import { chance, pick, randInt, rand } from '../core/rng.js';
@@ -32,8 +32,8 @@ export function fillTemplate(state, text) {
   const firstStop = pick(state, stops);
   return text.replace(/\{(\w+)\}/g, (m, key) => {
     switch (key) {
-      case 'sector': return pick(state, SECTORS.slice(2));
-      case 'sector2': return pick(state, SECTORS.slice(2));
+      case 'sector': return pick(state, FAR_SECTORS);
+      case 'sector2': return pick(state, FAR_SECTORS);
       case 'office': {
         const o = pick(state, OFFICES);
         return o.charAt(0).toUpperCase() + o.slice(1);
@@ -44,6 +44,7 @@ export function fillTemplate(state, text) {
       case 'n2': return String(randInt(state, 2, 19));
       case 'big': return big(randInt(state, 1200, 98000) * 1000 + randInt(state, 0, 999));
       case 'ordinal': return ordinal(randInt(state, 112, 4400));
+      case 'worldOrdinal': return ordinal(25000000 + randInt(state, 1, 400)); // one more of 25,000,000 worlds
       case 'cell': return cellNumber(state);
       case 'level': return levelText(-randInt(state, 41, 120));
       case 'name': return pick(state, RESIDENT_NAMES);

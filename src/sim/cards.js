@@ -9,7 +9,7 @@ import { cr } from '../core/format.js';
 import { chance, weighted } from '../core/rng.js';
 import { dayOf, localHour, localWeekday } from './clock.js';
 import { earn, spend, toTenths, canAfford } from './economy.js';
-import { add } from './inventory.js';
+import { add, remove, count } from './inventory.js';
 import { onset } from './health.js';
 
 export const defaults = {
@@ -61,7 +61,9 @@ export function eligible(state, card, ctx = {}, { ignoreCooldown = false } = {})
   const day = dayOf(state.t);
   if (card.once && seen != null) return false;
   const cooldown = card.cooldownDays ?? COOLDOWN[card.pool] ?? 0;
-  if (!ignoreCooldown && seen != null && cooldown > 0 && day - seen < cooldown) return false;
+  // ignoreCooldown lifts only the pool's default; a card's own cooldownDays (a story that should not come
+  // round again soon) always holds.
+  if ((!ignoreCooldown || card.cooldownDays != null) && seen != null && cooldown > 0 && day - seen < cooldown) return false;
   if (w.places && !w.places.includes(placeId)) return false;
   if (w.jobs && !w.jobs.includes(jobNow(state, ctx))) return false;
   if (w.minDay != null && day < w.minDay) return false;
@@ -81,6 +83,12 @@ export function eligible(state, card, ctx = {}, { ignoreCooldown = false } = {})
   if (w.condition && !state.body.conditions.some((c) => c.id === w.condition)) return false;
   if (w.credits != null && !canAfford(state, w.credits)) return false;
   if (w.coughing === true && !coughing(state)) return false;
+  // home: the player lives there (an address: housed, in arrears or under notice), e.g. 'cell' for the hive.
+  if (w.home != null && !(state.housing.home === w.home && ['housed', 'arrears', 'notice'].includes(state.housing.status))) return false;
+  if (w.masked === true && !(state.inventory.mask?.owned && state.inventory.mask?.on)) return false;
+  if (w.items && !w.items.some((id) => count(state, id) > 0)) return false;
+  // shiftPhase: 'mid' for the half-shift card, 'late' for the 75% one (ctx.shiftPhase, set by work.stepWork).
+  if (w.shiftPhase && ctx.shiftPhase !== w.shiftPhase) return false;
   return true;
 }
 
@@ -151,8 +159,14 @@ export function offer(state, pool, ctx = {}) {
   const full = { placeId: state.location.placeId, ...ctx };
   const fits = (opts) => CARDS.filter((card) => card.pool === pool && (card.weight ?? 1) > 0 && eligible(state, card, full, opts));
   let candidates = fits();
-  // A shift always has its card: if every fitting card was seen lately, let one come round again.
-  if (!candidates.length && pool !== 'moment') candidates = fits({ ignoreCooldown: true });
+  // A shift always has its card: if every fitting card was seen lately, let the one seen longest ago come
+  // round again (never a `once` card, nor one inside its own cooldownDays).
+  if (!candidates.length && pool !== 'moment') {
+    const seen = (card) => state.world.cardsSeen?.[card.id] ?? -Infinity;
+    const again = fits({ ignoreCooldown: true });
+    const oldest = Math.min(...again.map(seen));
+    candidates = again.filter((card) => seen(card) === oldest);
+  }
   if (!candidates.length) return null;
   if (pool === 'moment') {
     // Kind moments come up at least as often as indignities (§0): pick the side first, then the card.
@@ -192,19 +206,26 @@ export function applyEffects(state, effects = {}, opts = {}) {
   for (const [need, delta] of Object.entries(effects.needs ?? {})) {
     if (NEEDS.stored.includes(need)) state.needs[need] = clamp(state.needs[need] + delta, 0, 100);
   }
+  // (A warning or dismissal that this causes is settled by work.stepWork on the next step.)
   if (effects.standing && state.job.id) state.job.standing = clamp(state.job.standing + effects.standing, 0, 100);
   for (const [npcId, delta] of Object.entries(effects.regard ?? {})) changeRegardBy(state, npcId, delta);
   if (effects.minutes) {
     const hours = effects.minutes / 60;
     if (state.busy) {
       state.busy.untilH = Math.max(state.t, state.busy.untilH + hours);
+      // Staying on (or leaving early) moves the end of the shift itself, so every clock agrees.
+      if (state.busy.activity === 'shift' && state.job.shift) state.job.shift.endH = state.busy.untilH;
     } else if (hours > 0) {
       // Time passes properly (needs drain) as a short wait the driver skips through.
       state.busy = { actionId: 'card:choose', ctx: {}, startH: state.t, untilH: state.t + hours, activity: 'wait', label: opts.label ?? 'A while' };
       events.push({ type: 'busy', phase: 'start', actionId: 'card:choose', text: state.busy.label });
     }
   }
-  if (effects.item?.id) add(state, effects.item.id, effects.item.qty ?? 1);
+  if (effects.item?.id) {
+    const qty = effects.item.qty ?? 1;
+    if (qty < 0) remove(state, effects.item.id, -qty);
+    else add(state, effects.item.id, qty);
+  }
   if (effects.condition) events.push(...(onset(state, effects.condition) ?? []));
   if (effects.flag) Object.assign(state.flags, effects.flag);
   if (effects.log) events.push(logEvent(state, effects.log, 'plain'));

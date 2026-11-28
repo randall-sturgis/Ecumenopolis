@@ -41,6 +41,13 @@ export function getJob(id) {
   return JOBS[id] ?? null;
 }
 
+const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Who keeps the book and where you stand, for the job's own lines: { boss, stand }. */
+export function jobWords(jobId) {
+  return JOBS[jobId]?.words ?? { boss: 'the foreman', stand: 'stood at your post' };
+}
+
 const log = (state, text, kind = 'plain') => {
   state.log.push({ t: state.t, text, kind });
   return { type: 'log', text, kind };
@@ -125,12 +132,19 @@ export function dismiss(state, why) {
   return [{ type: 'job', kind: 'dismissed', jobId }, log(state, text, 'warn')];
 }
 
-/** Warnings and dismissal after a standing change. Returns events. */
+/**
+ * Warnings and dismissal after a standing change, whatever made it (a shift, an absence, a card, a collapse):
+ * stepWork runs it every step. Standing that reaches 0 on shift marks the shift, and the post goes when it ends,
+ * whatever the shift's own standing would have been.
+ */
 function checkStanding(state) {
   const j = state.job;
   if (!j.id) return [];
   const events = [];
-  if (j.standing <= J.standing.dismissedAt && !j.shift) return dismiss(state);
+  if (j.standing <= J.standing.dismissedAt) {
+    if (!j.shift) return dismiss(state);
+    j.shift.dismissAtEnd = true;
+  }
   if (j.standing < J.standing.warningBelow && !j.warned) {
     j.warned = true;
     events.push({ type: 'job', kind: 'warning', jobId: j.id });
@@ -177,7 +191,7 @@ function beginShift(state, { jobId, startH, endH, late = false, station, actionI
   const cardsAt = [effStart + len * J.shiftCards.first];
   if (chance(state, J.shiftCards.secondChance)) cardsAt.push(effStart + len * J.shiftCards.second);
   state.job.shift = {
-    jobId, kind: jobId === 'dayLabour' ? 'labour' : 'post', startH, endH, clockedInH: state.t, cardsAt, cardsDone: 0, late,
+    jobId, kind: jobId === 'dayLabour' ? 'labour' : 'post', startH, endH, lengthH: endH - startH, clockedInH: state.t, cardsAt, cardsDone: 0, late,
     perfSum: 0, perfHours: 0, presentableIn: Math.round(presentable(state, job.placeId)), day: dayOf(state.t),
     soilKind: job.soilKind, station,
   };
@@ -209,7 +223,7 @@ export function clockIn(state, ctx = {}) {
     } else {
       changeStanding(state, J.standing.late);
       events.push({ type: 'shift', phase: 'late' });
-      text = `Late by ${Math.round(lateBy * 60)} minutes. The clock prints it in red, and the foreman's book takes it down.`;
+      text = `Late by ${Math.round(lateBy * 60)} minutes. The clock prints it in red, and ${jobWords(j.id).boss}'s book takes it down.`;
     }
   }
   j.lastShiftDay = day;
@@ -250,6 +264,7 @@ export function finishShift(state, { cut = false } = {}) {
     events.push(moneyEvent(wage, 'Day labour (cash)'));
     events.push({ type: 'shift', phase: 'end', pay: wage, perf });
     events.push(log(state, `Six hours of crates. The yard boss counts ${cr(wage)} into your hand.`, 'plain'));
+    events.push(...checkStanding(state));
     return events;
   }
 
@@ -258,8 +273,9 @@ export function finishShift(state, { cut = false } = {}) {
   events.push(moneyEvent(net, `Wage, ${job.name}`));
   state.stats.shifts = (state.stats.shifts ?? 0) + 1;
 
-  // Standing for an on-time shift, by performance.
-  if (!shift.late && !cut) {
+  // Standing for an on-time shift, by performance (none once the post is already lost).
+  if (shift.dismissAtEnd) j.standing = 0;
+  else if (!shift.late && !cut) {
     if (perf >= J.standing.goodPerf) changeStanding(state, J.standing.good);
     else if (perf >= J.standing.okPerf) changeStanding(state, J.standing.ok);
     else changeStanding(state, J.standing.bad);
@@ -314,16 +330,17 @@ export function postings(state) {
   return list;
 }
 
-/** Put a posting on the board (the jobOpening event, a rumour, ecu). Returns the posting. */
-export function addPosting(state, jobId) {
+/** Put a posting on the board (the jobOpening event, a rumour, ecu), up for J.postingDays or until `untilH`. Returns the posting. */
+export function addPosting(state, jobId, untilH = Infinity) {
   const template = POSTINGS.find((p) => p.jobId === jobId) ?? POSTINGS[0];
   const list = postings(state);
   const existing = list.find((p) => p.jobId === template.jobId);
+  const until = Math.min(state.t + J.postingDays * 24, untilH ?? Infinity);
   if (existing) {
-    existing.untilH = state.t + J.postingDays * 24;
+    existing.untilH = until;
     return existing;
   }
-  const posting = { ...template, untilH: state.t + J.postingDays * 24 };
+  const posting = { ...template, untilH: until };
   list.push(posting);
   return posting;
 }
@@ -369,9 +386,10 @@ function onNewDay(state, day) {
   const j = state.job;
   const events = [];
   // A posting from the jobOpening event.
-  if (state.world.active?.some((e) => e.id === 'jobOpening')) {
+  const opening = state.world.active?.find((e) => e.id === 'jobOpening');
+  if (opening) {
     const jobId = state.flags?.openingJob ?? (day % 2 === 0 ? 'ductCrew' : 'clerk');
-    if (!postings(state).some((p) => p.jobId === jobId)) addPosting(state, jobId);
+    if (!postings(state).some((p) => p.jobId === jobId)) addPosting(state, jobId, opening.untilH);
   }
   // A new sixday (Primday): high standing counts toward promotion.
   if (weekdayOfDay(day) === 0 && j.id) {
@@ -408,9 +426,10 @@ function settleMissed(state) {
     const chit = j.sickChitDay === d;
     changeStanding(state, chit ? J.standing.absentWithChit : J.standing.absent);
     events.push({ type: 'shift', phase: 'missed' });
+    const words = jobWords(j.id);
     events.push(log(state, chit
-      ? 'Absent, with a sick chit. The foreman files it and frowns at the file.'
-      : 'Absent from your shift. Somebody else stood at your vat, and the foreman wrote your name in the book.', 'warn'));
+      ? `Absent, with a sick chit. ${cap(words.boss)} files it and frowns at the file.`
+      : `Absent from your shift. Somebody else ${words.stand}, and ${words.boss} wrote your name in the book.`, 'warn'));
     events.push(...checkStanding(state));
     if (!j.id) break;
   }
@@ -439,7 +458,8 @@ export function stepWork(state, hours) {
       shift.perfHours += hours;
       if (shift.cardsDone < shift.cardsAt.length && state.t >= shift.cardsAt[shift.cardsDone] && !state.pendingCard) {
         shift.cardsDone++;
-        const card = offer(state, 'shift', { jobId: shift.jobId, placeId: getJob(shift.jobId)?.placeId });
+        const shiftPhase = shift.cardsDone === 1 ? 'mid' : 'late';
+        const card = offer(state, 'shift', { jobId: shift.jobId, placeId: getJob(shift.jobId)?.placeId, shiftPhase });
         if (card) events.push({ type: 'card', cardId: card.id });
       }
     }
@@ -447,6 +467,7 @@ export function stepWork(state, hours) {
 
   if (j.id) {
     events.push(...settleMissed(state));
+    events.push(...checkStanding(state));
   } else {
     // Unemployed: registration lapses 10 a day; at 0, a vagrancy notice.
     j.registration = clamp(j.registration + (J.registration.perDay / 24) * hours, 0, 100);

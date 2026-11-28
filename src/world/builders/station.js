@@ -632,7 +632,10 @@ export function build(def, kit, rng) {
   ];
 
   // --- Hemisphere light ------------------------------------------------------------------------------------
-  const hemi = new THREE.HemisphereLight('#e8f0ff', '#4a4038', 1.0);
+  // The cavern has no lamps of its own on the platform, so the hemisphere carries it: a light ground bounce off
+  // the platform slab and a scale near the Row's, so the amber evening reads as dim rather than black (the dark
+  // palette under 0.6 × 1.5 was 80 % black at 20:00).
+  const hemi = new THREE.HemisphereLight('#e8f0ff', '#9a8a74', 1.0);
   group.add(hemi);
 
   return {
@@ -641,7 +644,7 @@ export function build(def, kit, rng) {
     walk: { rects: [WALK], blocks, floorY: 0, ceilingY: HEIGHT - 2 },
     lanes,
     farLanes,
-    lights: { hemi, points: [], stripMaterials, hemiScale: 1.5 },
+    lights: { hemi, points: [], stripMaterials, hemiScale: 3.2, minIntensity: 0.7 },
     fog: { color: '#4a4236', density: 0.0058 },
     far: 2200,
     camera: { min: CAMERA.zoom[0], max: CAMERA.zoom[1], minPitch: CAMERA.pitchDeg[0] * DEG, maxPitch: CAMERA.pitchDeg[1] * DEG },

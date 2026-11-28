@@ -62,6 +62,11 @@ export const MY_STOPS = [
   { stop: 6, name: 'Kessendine Gate', placeId: 'kessGate' },
 ];
 
+// Sectors the news may name as somewhere else: not your own (Ostrevane, Kessendine), and not a name you
+// know as a local district or stop (Marrow Reach is the works district, Sennet the Overlook's spire).
+const LOCAL_NAMES = ['Ostrevane', 'Kessendine', 'Marrow Reach', 'Sennet'];
+export const FAR_SECTORS = SECTORS.filter((name) => !LOCAL_NAMES.includes(name) && !MY_STOPS.some((s) => s.name === name));
+
 // The 140 stops of the Ostrevane Ring Line, in order from Cantle Junction. Local station names, plus the
 // gates where the ring touches a neighbouring sector. DESIGN: the board-only destinations named in §7.2
 // (Orme Deep 6.1 cr, Caddamore TRANSIT PERMIT, the Palatine Reach AUTHORISED PERSONS ONLY) are stops here.

@@ -26,7 +26,7 @@ const HELP = `ecu — Ecumenopolis console helpers
   ecu.needs({ air: 20 })           set stored needs (air water food sleep health)
   ecu.goto('vatWorks', 'fromJunction')
   ecu.time(6)                      advance 6 game hours through advance()
-  ecu.setHour(5.5)                 jump forward to the next 05:30
+  ecu.setHour(5.5)                 jump forward to the next 05:30 (now, if it is 05:30 already)
   ecu.speed(20)                    time scale
   ecu.event('waterCut')            start a world event now
   ecu.ill('greyCough')             start a condition
@@ -60,17 +60,34 @@ export function installDebug(game) {
     if (pending && !s.pendingCard) s.pendingCard = pending;
   };
 
-  /** Advance the sim through advance() (so it stays consistent) and route the events. */
-  const passHours = (hours) => {
+  /**
+   * Advance the sim through advance() (so it stays consistent) and route the events. With `hold` (the ?hour dev
+   * hook), the body is kept as it was at each step (no collapse into the hospital on a long idle jump) and any card
+   * dealt on the way is answered with its first choice, so the jump always lands at the hour asked for.
+   */
+  const passHours = (hours, { hold = false } = {}) => {
     let left = hours;
-    while (left > 1e-9 && state() && !state().ended) {
+    const kept = hold && state() ? { ...state().needs } : null;
+    let guard = 0;
+    while (left > 1e-9 && state() && !state().ended && guard++ < 10000) {
       const step = Math.min(left, 1);
       const before = state().t;
       game.driver.route(advance(state(), step, { activity: 'idle', crowdDensity: game.driver.density }) ?? []);
       left -= Math.max(state().t - before, 0);
+      let answered = false;
+      if (kept) {
+        for (const id of NEEDS.stored) if (id in kept) state().needs[id] = Math.max(state().needs[id] ?? 0, kept[id]);
+        // Answer whatever is pending (one card can deal the next, e.g. two goal cards on arriving Upperside),
+        // then go round again: the card paused the step, so time may not have moved.
+        for (let k = 0; k < 8 && state().pendingCard; k++) {
+          if (!chooseCard(state(), 0)?.ok) state().pendingCard = null;
+          answered = true;
+        }
+      }
       if (state().pendingCard) break; // the sim is paused until the card is chosen
-      if (state().t === before) break; // nothing moved: do not spin
+      if (state().t === before && !answered) break; // nothing moved: do not spin
     }
+    if (kept) settle();
     afterJump();
   };
 
@@ -156,10 +173,12 @@ export function installDebug(game) {
       return state().t;
     },
 
-    setHour(hour = 5.5) {
+    /** Jump forward to the next `hour` (already there, within a minute: stay). opts.hold: see passHours. */
+    setHour(hour = 5.5, opts = {}) {
       const s = need();
       const now = ((s.t % 24) + 24) % 24;
-      passHours(((Number(hour) - now + 24) % 24) || 24);
+      const ahead = (((Number(hour) - now) % 24) + 24) % 24;
+      if (ahead > 1 / 60 && ahead < 24 - 1 / 60) passHours(ahead, opts);
       return state().t;
     },
 
@@ -171,7 +190,7 @@ export function installDebug(game) {
     event(id) {
       const s = need();
       if (!EVENTS[id]) return console.log(`ecu.event: no event "${id}" (${Object.keys(EVENTS).join(', ')})`);
-      const start = simEvents.startEvent ?? simEvents.start ?? simEvents.begin;
+      const start = simEvents.startEvent;
       let events = [];
       if (typeof start === 'function') {
         events = start(s, id) ?? [];

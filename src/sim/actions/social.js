@@ -19,6 +19,8 @@ import {
 
 const npcOf = (ctx) => ctx.arg ?? ctx.npcId;
 const nameOf = (id) => NPCS[id]?.short ?? NPCS[id]?.name ?? 'them';
+/** The same name mid-sentence: 'Talk to the inspector', not 'Talk to The inspector'. */
+const midName = (id) => nameOf(id).replace(/^The /, 'the ');
 
 /** The talk option `opt` for this person, or null. */
 function optionOf(state, npcId, opt) {
@@ -101,7 +103,7 @@ function completeFavour(state, ctx) {
 
 register({
   id: 'talk',
-  label: (state, ctx) => optionOf(state, npcOf(ctx), ctx.opt)?.label ?? `Talk to ${nameOf(npcOf(ctx))}`,
+  label: (state, ctx) => optionOf(state, npcOf(ctx), ctx.opt)?.label ?? `Talk to ${midName(npcOf(ctx))}`,
   minutes: (state, ctx) => optionOf(state, npcOf(ctx), ctx.opt)?.minutes ?? 0,
   costCr: (state, ctx) => optionOf(state, npcOf(ctx), ctx.opt)?.costCr ?? 0,
   activity: 'wait',
@@ -155,7 +157,7 @@ register({
 
 register({
   id: 'favour',
-  label: (state, ctx) => optionOf(state, npcOf(ctx), FAVOUR[npcOf(ctx)])?.label ?? `Ask ${nameOf(npcOf(ctx))} a favour`,
+  label: (state, ctx) => optionOf(state, npcOf(ctx), FAVOUR[npcOf(ctx)])?.label ?? `Ask ${midName(npcOf(ctx))} a favour`,
   minutes: (state, ctx) => optionOf(state, npcOf(ctx), FAVOUR[npcOf(ctx)])?.minutes ?? 0,
   costCr: (state, ctx) => optionOf(state, npcOf(ctx), FAVOUR[npcOf(ctx)])?.costCr ?? 0,
   activity: 'wait',
@@ -182,6 +184,7 @@ register({
   label: 'Join the Restday dice',
   minutes: DICE.minutes,
   costCr: DICE.stake,
+  refundOnAbandon: true, // the stake is still on the counter until the roll
   activity: 'sit',
   detail: () => 'Stake 1 cr · win 2',
   requires: (state) => {

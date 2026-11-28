@@ -33,8 +33,8 @@ Sound starts with the first click (browsers insist). Esc → Sound toggles it.
 | W A S D | walk (Shift hurries: faster, and tiring) |
 | Mouse drag / arrow keys | look around; wheel zooms |
 | E | use the hotspot or exit in front of you: a menu where every option shows its price, time and effect |
-| 1–9 / click | choose a menu option or a card's choice |
-| Enter / Space | confirm a card |
+| 1–9, 0 / click | choose a menu option (0 is the tenth) or a card's choice; ↑ ↓ and Enter also work in menus |
+| Enter / Space | confirm a card with a single button (a card with choices wants a number or a click) |
 | Q | **observe**: the camera cranes up to the place's vantage, with a note and the numbers (how many people, how far down) |
 | V | first-person gaze (look only) |
 | F | mask on or off |
@@ -59,7 +59,7 @@ sets tomorrow's rest.
 **The week** has six days, Primday to Restday. You work five. Rent (66 cr) is due Restday at noon. A day takes
 five to eight minutes; an hour of play covers a full sixday with a rent day in it.
 
-**The eight bars** are Breath, Water, Food, Shelter, Rest, Clothes, Work and Health. Health does not drain on
+**The eight bars** are Breath, Water, Food, Shelter, Rest, Clothes, Standing (Registration while you have no post) and Health. Health does not drain on
 its own: it is the account every other neglected need charges. A bar pulses amber below 40 and red below 20;
 hover it for the reason in plain words. If health reaches zero you wake at the Sector Hospital, in debt.
 
@@ -67,9 +67,16 @@ hover it for the reason in plain words. If health reaches zero you wake at the S
 clerk's collar, move up nine levels to Lantern Close, see the sky, be known on the Row. There is no win
 screen. There are two endings, both telegraphed long before; each offers to wake you at the last dawn.
 
-The game saves itself when the panels come up at dawn, each time you wake, each time you arrive somewhere, and
-after rent. Esc → Save now saves on demand. Reloading the page puts you back where you stood, at the same
-minute, with the same money, needs and whatever you were in the middle of.
+The game saves itself when the panels come up at dawn, each time you wake, each time you arrive somewhere,
+after rent, after each thing you do, every half game hour in free roam, and when the tab is hidden or closed
+(never mid-journey). Esc → Save now saves on demand. Reloading the page puts you back where you stood, at the
+same minute, with the same money, needs and whatever you were in the middle of. A second slot keeps the last
+dawn (written as the panels come up, and at the start of a life); an ending's "Wake at the last dawn" loads that.
+Beginning a new life over a saved one asks first, since the new life writes over the save. Sound and detail
+settings carry over to a new life.
+
+The key strip at the bottom right shows the everyday keys, plus F when the air is bad and H once you know a
+route from where you stand.
 
 ## How the code is laid out
 
@@ -98,7 +105,8 @@ src/
     crowd.js, human.js crowds near and far
     npcActors.js       the named people
     ride.js            the expressway and lift rides
-  player/              input, the player body, the camera rig, interaction (prompts and menus)
+  player/              input, the player body, the camera rig and its collision (cameraCollider.js: the arm
+                       stops at the place's walls, vats and awnings), interaction (prompts and menus)
   systems/
     simDriver.js       the bridge: real seconds → game hours, sim events → the bus, cards, endings, autosaves
     travel.js          exits, fades, rides, habit travel, arrival
@@ -133,7 +141,7 @@ ecu.credits(200)                 // set credits (cr)
 ecu.needs({ air: 20 })           // set stored needs
 ecu.goto('vatWorks', 'fromJunction')
 ecu.time(6)                      // advance 6 game hours through the sim
-ecu.setHour(5.5)                 // jump forward to the next 05:30
+ecu.setHour(5.5)                 // jump forward to the next 05:30 (stays put if it is 05:30 already)
 ecu.speed(20)                    // time scale
 ecu.event('waterCut')            // start a world event now
 ecu.ill('greyCough')             // start a condition
@@ -149,10 +157,12 @@ ecu.info()                       // draw calls, triangles, GPU memory, the last 
 ecu.cue('coin')                  // play a sound cue
 ```
 
-Dev URLs: `?place=tallowRow&hour=6` opens straight into a place at an hour (no title, never saves);
+Dev URLs: `?place=tallowRow&hour=6` opens straight into a place at an hour (no title, never touches your save;
+the body is held steady through the jump, so `hour=3` lands at 03:00 the next day in that place, not in hospital);
 add `&entry=fromJunction` to choose the door and `&vantage=1` to start at the observe view.
 
-Good first knobs in `config.js`: `TIME.realSecondsPerGameHour` (the pace of free roam), `TIME.skipRates`
+Good first knobs in `config.js`: `TIME.realSecondsPerGameHour` (the pace of free roam while you stand still) and
+`TIME.walkRealSecondsPerGameHour` (the slower clock while you walk, so crossing a place costs minutes, not hours), `TIME.skipRates`
 (how fast sleep, queues and shifts pass), the drain rates in `NEEDS`, the prices and fees in `ECON`, and
 `HOUSING.rentCr`.
 
@@ -173,6 +183,9 @@ google-chrome --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader
 
 ## Not done / ideas
 
+- Hand-walking a commute takes about 1.4× the habit-travel time shown on signs and the map: route minutes
+  count the rides and corridors between places, not the walking inside them.
+- The cell's fixed camera uses a 92° lens so the room fits; first person (V) uses the normal one.
 - Balance is by reasoning and the bot tests (`test/balance.test.js`), not by many long playthroughs.
 - The renderer has no logarithmic depth buffer; the Overlook's 80 km view gets a longer near plane instead.
 - Sound has no footstep variety beyond floor and grating, and the crowd never says a real word, on purpose.

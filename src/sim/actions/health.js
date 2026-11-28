@@ -8,7 +8,7 @@ import { randInt } from '../../core/rng.js';
 import { clamp } from '../../core/math.js';
 import { dayOf, localHour } from '../clock.js';
 import { toTenths, payDebt } from '../economy.js';
-import { scheduleFor } from '../work.js';
+import { scheduleFor, jobWords } from '../work.js';
 import { CONDITIONS, TREATABLE, treat, cureAll, hospitalWake, logLine } from '../health.js';
 
 const I = HEALTH.infirmary;
@@ -49,7 +49,8 @@ function sickChit(state) {
   j.sickChitDay = day;
   if (missed) {
     j.standing = clamp(j.standing + (J.standing.absentWithChit - J.standing.absent), 0, 100);
-    return [logLine(state, 'Sister Amaryn signs a sick chit for today. The foreman will grumble and amend the book.', 'good')];
+    const boss = jobWords(j.id).boss;
+    return [logLine(state, `Sister Amaryn signs a sick chit for today. ${boss.charAt(0).toUpperCase() + boss.slice(1)} will grumble and amend the book.`, 'good')];
   }
   return [logLine(state, 'Sister Amaryn signs a sick chit for today\'s shift. Absent with a chit costs less than absent without.', 'good')];
 }

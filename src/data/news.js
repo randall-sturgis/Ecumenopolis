@@ -5,6 +5,7 @@
 // Slots (filled by sim/news.js from data/sectors.js and the state):
 //   {sector} {sector2} another sector · {office} an office of state · {world} a world of the Empire ·
 //   {district} the Palatine Reach · {n} a small count · {big} a large count · {ordinal} e.g. 4,112th ·
+//   {worldOrdinal} e.g. 25,000,212th (one more of the Empire's worlds) · {sectorPop} Ostrevane's population ·
 //   {cell} a cell number · {level} a level, e.g. −58 · {name} a resident's first name · {stop} a Ring Line
 //   stop · {grade} Tallow Row's air grade · {aq} its air figure · {weekday} tomorrow's weekday ·
 //   {hour} an hour, e.g. 19:00 · {pct} a percentage.
@@ -32,7 +33,7 @@ export const TEMPLATES = [
   { tier: 'wire', text: 'The Provender Ministry reports that {pct}% of Trantor\'s food now arrives from beyond the planet. The remainder is grown in vats like yours.' },
   { tier: 'wire', text: 'Rains on {world} have spoiled a season\'s algae harvest. The Chamber of Provisions does not expect the inner sectors to notice.' },
   { tier: 'wire', text: 'The Emperor has granted the title of Light of the Arc to a provincial administrator whose name the wire was unable to confirm.' },
-  { tier: 'wire', text: 'Astronomers in {district} have catalogued the {ordinal} inhabited world of the Empire. It has been given a number.' },
+  { tier: 'wire', text: 'Astronomers in {district} have catalogued the {worldOrdinal} inhabited world of the Empire. It has been given a number.' },
   { tier: 'wire', text: 'A water-ice convoy bound for Trantor\'s reservoirs has been delayed off {world}. The Hydraulic Board describes reserves as "ample."' },
   { tier: 'wire', text: 'Algae cultures in {sector} have failed after a cold-chain fault. Paste and noodle prices in neighbouring sectors may move.', explains: 'algae' },
   { tier: 'wire', text: 'The Imperial Court has observed a day of quiet for the anniversary of the founding of the dynasty. Most of Trantor did not notice.' },
@@ -48,7 +49,7 @@ export const TEMPLATES = [
   { tier: 'bulletin', text: 'Level {level}: a ventilation register has been closed for cleaning. Residents are invited to breathe elsewhere for the duration.' },
   { tier: 'bulletin', text: 'The Provision Hall serves the dole 16:00–19:00. Bring your Tally card. Bars are not transferable, and the clerks know your face.' },
   { tier: 'bulletin', text: 'Mask cartridges are available from licensed apothecaries. Cartridges from other sources may contain nothing.' },
-  { tier: 'bulletin', text: 'Ostrevane Sector population this morning: {big}. The Office of the Census thanks every one of you individually.' },
+  { tier: 'bulletin', text: 'Ostrevane Sector population this morning: {sectorPop}. The Office of the Census thanks every one of you individually.' },
   { tier: 'bulletin', text: 'The Sennet Spire Overlook is open 09:00–17:00, sky time. Presentable dress required. Tickets 20 cr.' },
   { tier: 'bulletin', text: 'Wash-hall hours on Tallow Row: 06:00–21:00. Residents are reminded that the troughs at the tap gallery are for garments only.' },
   { tier: 'bulletin', text: 'Lift columns in Hive 12 serve residence grade B and above. Residents of lower levels may use the stairs, which are free and good for you.' },
@@ -71,7 +72,7 @@ export const TEMPLATES = [
   { tier: 'row', text: 'Whoever is practising the horn on Level {level}: you are getting better. Please get better faster.' },
   { tier: 'row', text: 'Missing: small grey cat, answers to Ledger. Probably in a vent. Reward: gratitude and 1 cr. {cell}.' },
   { tier: 'row', text: 'Room in a shared bunk, Level {level}, for a quiet night-shift worker. Must not snore in daybright.' },
-  { tier: 'row', text: 'A son, born Quartday, to {name} and family in {cell}. Seven pounds. Loud. Everyone is well.' },
+  { tier: 'row', text: 'A son, born Quartday, to {name} and family in {cell}. Three kilos. Loud. Everyone is well.' },
   { tier: 'row', text: 'Remembering {name} of {cell}, a stoker, who sang on the stair. Chalked on the hive board. Somebody knew the face.' },
   { tier: 'row', text: 'Cards and dice, Pell\'s, Restday after the dole. Bring a credit you\'re not attached to.' },
   { tier: 'row', text: 'Teaching letters to anyone who wants them, Quinday evenings, bench two. Free. Bring a stylus or borrow mine.' },

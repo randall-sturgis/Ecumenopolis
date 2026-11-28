@@ -232,7 +232,7 @@ export function stepNeeds(state, hours, env) {
   // Sleep: +11 × quality asleep; +3 sitting; −4 awake × the drain multipliers.
   if (asleep) {
     n.sleep += S.asleepGain * (env.quality ?? 1) * hours;
-  } else if (env.activity === 'sit') {
+  } else if (env.activity === 'sit' && env.restful !== false) {
     n.sleep += S.sitPerHour * hours;
   } else {
     n.sleep += S.awakePerHour * sleepDrainMul(state, env) * hours;

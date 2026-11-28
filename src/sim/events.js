@@ -6,14 +6,15 @@
 // state.world.upcoming [{ id, fromH, untilH }]  scheduled, not yet started
 import { EVENTS, EVENT_IDS } from '../data/events.js';
 import { PLACES } from '../data/places.js';
-import { SECTORS, OFFICES, WORLDS, IMPERIAL_DISTRICT } from '../data/sectors.js';
-import { CENSUS_LINES, THEFT, UPPERSIDE } from '../data/text.js';
+import { FAR_SECTORS, OFFICES, WORLDS, IMPERIAL_DISTRICT } from '../data/sectors.js';
+import { CENSUS_LINES, HOME_DOORS, THEFT, UPPERSIDE } from '../data/text.js';
 import { EVENTS as E, CROWD, HOUSING, TRAVEL } from '../config.js';
 import { cr, big } from '../core/format.js';
 import { chance, pick, randInt } from '../core/rng.js';
 import { dayOf, weekdayOf, localHour, crowdDensity, nextAt } from './clock.js';
 import { spend, toTenths } from './economy.js';
 import { logEvent } from './cards.js';
+import { addPosting } from './work.js';
 
 export const defaults = {
   world: {
@@ -64,7 +65,7 @@ export function activeMods(state) {
 export function fillText(state, text, entry = null) {
   return text.replace(/\{(\w+)\}/g, (m, key) => {
     switch (key) {
-      case 'sector': return pick(state, SECTORS.slice(2));
+      case 'sector': return pick(state, FAR_SECTORS);
       case 'world': return pick(state, WORLDS);
       case 'office': return pick(state, OFFICES);
       case 'district': return IMPERIAL_DISTRICT;
@@ -104,6 +105,7 @@ function begin(state, entry) {
       break;
     case 'jobOpening':
       state.flags.openingJob = chance(state, 0.5) ? 'ductCrew' : 'clerk';
+      addPosting(state, state.flags.openingJob, entry.untilH); // on the board the moment the bulletin says so
       break;
     case 'census':
       state.world.censusHome = false;
@@ -245,7 +247,7 @@ export function stepEvents(state, prevT) {
     const home = state.housing.home && state.location.placeId === state.housing.home;
     if (home && hour >= from && hour < to && !state.world.censusHome) {
       state.world.censusHome = true;
-      events.push(logEvent(state, CENSUS_LINES.counted, 'good'));
+      events.push(logEvent(state, CENSUS_LINES.counted.replace('{next}', HOME_DOORS[state.housing.home]?.next ?? 'the next door'), 'good'));
     }
     if (crossedHour(prevT, t, to) && !state.world.censusHome) {
       state.world.censusHome = true; // settled, one way or the other

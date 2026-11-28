@@ -54,7 +54,10 @@ export function environment(state, activity, ctx = {}) {
     bed,
     hospital: state.busy?.actionId === 'hospital:recover',
     hurry: activity === 'hurry',
-    onShift: activity === 'shift' || Boolean(state.job.shift),
+    // On shift from the bell: clocked in early, you are waiting at the clock, not working yet.
+    onShift: state.job.shift ? state.t >= state.job.shift.startH - 1e-9 : activity === 'shift',
+    // Sitting rests (+3/h) on a bench or a stool; at a desk (study, a class, the exam, mending) you are awake and working.
+    restful: activity === 'sit' && ACTIONS[state.busy?.actionId]?.restful !== false,
     placeId,
     aq: placeAq(state, placeId),
     heat: place?.heat ?? 1,
@@ -122,6 +125,7 @@ function onNewHour(state, env, activity, callHours) {
 function queueCard(state) {
   const busy = state.busy;
   if (!busy || busy.activity !== 'queue' || busy.cardRolled || state.pendingCard) return [];
+  if (ACTIONS[busy.actionId]?.noQueueCards) return [];
   if (state.t < (busy.startH + busy.untilH) / 2) return [];
   busy.cardRolled = true;
   const card = offer(state, 'queue', { placeId: state.location.placeId, actionId: busy.actionId, hotspotId: busy.ctx?.hotspotId });

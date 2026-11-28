@@ -120,6 +120,36 @@ export function totalDebt(state) {
   return (d.lender?.amount ?? 0) + (d.hospital ?? 0) + (d.advance ?? 0) + (d.slate ?? 0);
 }
 
+// Fen's book keeps each loan on its own line ({ amount, dueH }), so a second loan has its own six days and only
+// an overdue line rolls over. state.debts.lender stays { amount, dueH, loans } with amount the total and dueH the
+// earliest due line (what the ledger and the UI show).
+function loanLines(loan) {
+  if (!Array.isArray(loan.loans)) loan.loans = [{ amount: loan.amount, dueH: loan.dueH }];
+  return loan.loans;
+}
+
+function syncLoan(state) {
+  const loan = state.debts.lender;
+  if (!loan) return;
+  const lines = loanLines(loan).filter((x) => x.amount > 0).sort((a, b) => a.dueH - b.dueH);
+  if (!lines.length) {
+    state.debts.lender = null;
+    return;
+  }
+  loan.loans = lines;
+  loan.amount = lines.reduce((sum, x) => sum + x.amount, 0);
+  loan.dueH = lines[0].dueH;
+}
+
+function addLoan(state, tenths, dueH) {
+  const loan = state.debts.lender;
+  if (!loan) state.debts.lender = { amount: tenths, dueH, loans: [{ amount: tenths, dueH }] };
+  else {
+    loanLines(loan).push({ amount: tenths, dueH });
+    syncLoan(state);
+  }
+}
+
 /** Can Sallow Fen lend again? true or a reason. */
 export function canBorrow(state) {
   const L = ECON.debts.lender;
@@ -134,9 +164,7 @@ export function canBorrow(state) {
 export function borrow(state) {
   const L = ECON.debts.lender;
   if (canBorrow(state) !== true) return [];
-  const loan = state.debts.lender;
-  if (loan) loan.amount += toTenths(L.owedCr);
-  else state.debts.lender = { amount: toTenths(L.owedCr), dueH: state.t + L.dueDays * DAY };
+  addLoan(state, toTenths(L.owedCr), state.t + L.dueDays * DAY);
   earn(state, L.borrowCr, 'Loan from Sallow Fen');
   return [moneyEvent(toTenths(L.borrowCr), 'Loan from Sallow Fen')];
 }
@@ -149,10 +177,15 @@ export function repay(state, crAmount) {
   const paid = Math.min(want, state.credits);
   if (paid <= 0) return [];
   spendTenths(state, paid, 'Repaid Sallow Fen');
-  loan.amount -= paid;
+  let left = paid;
+  for (const line of loanLines(loan)) { // the oldest line first
+    const take = Math.min(left, line.amount);
+    line.amount -= take;
+    left -= take;
+  }
+  syncLoan(state);
   const events = [moneyEvent(-paid, 'Repaid Sallow Fen')];
-  if (loan.amount <= 0) {
-    state.debts.lender = null;
+  if (!state.debts.lender) {
     events.push({ type: 'log', text: 'Fen strikes your name through. "Come again," she says, meaning it.', kind: 'good' });
   }
   return events;
@@ -161,9 +194,7 @@ export function repay(state, crAmount) {
 /** Add to a debt ('hospital' | 'advance' | 'slate'), in cr. */
 export function addDebt(state, kind, crAmount) {
   if (kind === 'lender') {
-    const L = ECON.debts.lender;
-    if (state.debts.lender) state.debts.lender.amount += toTenths(crAmount);
-    else state.debts.lender = { amount: toTenths(crAmount), dueH: state.t + L.dueDays * DAY };
+    addLoan(state, toTenths(crAmount), state.t + ECON.debts.lender.dueDays * DAY);
     return;
   }
   state.debts[kind] = (state.debts[kind] ?? 0) + toTenths(crAmount);
@@ -217,15 +248,22 @@ export function garnish(state, wageTenths) {
   return garnishDetail(state, wageTenths).net;
 }
 
-/** Lender rollover: unpaid on the due date, the loan grows 20% and is due again in 6 days. Returns events. */
+/** Lender rollover: a line unpaid on its due date grows 20% and is due again in 6 days. Returns events. */
 export function stepDebts(state) {
   const loan = state.debts.lender;
   if (!loan || state.t < loan.dueH) return [];
   const L = ECON.debts.lender;
-  const before = loan.amount;
-  loan.amount = Math.round(loan.amount * (1 + L.rollover));
-  loan.dueH += L.dueDays * DAY;
-  const text = `Sallow Fen's loan rolls over: ${cr(before)} is now ${cr(loan.amount)}.`;
+  let before = 0;
+  let after = 0;
+  for (const line of loanLines(loan)) {
+    if (state.t < line.dueH) continue;
+    before += line.amount;
+    line.amount = Math.round(line.amount * (1 + L.rollover));
+    after += line.amount;
+    line.dueH += L.dueDays * DAY;
+  }
+  syncLoan(state);
+  const text = `Sallow Fen's loan rolls over: ${cr(before)} is now ${cr(after)}.`;
   state.log.push({ t: state.t, text, kind: 'warn' });
   return [{ type: 'log', text, kind: 'warn' }];
 }

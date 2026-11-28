@@ -160,7 +160,7 @@ export const NPCS = {
       close: [
         '"I can move your due time a day. Once a sixday. Don\'t make me regret liking you."',
         '"There is a Lantern Close vacancy coming up on −53. I am telling you because I would like a good tenant up there, and I would miss you down here, and those two things are both true."',
-        '"Population went up by four this week. Three births and you. I count you every time, you know. I count everyone."',
+        '"Three births this sixday and a new tenant on −64, and four gone. Level again. I count you every time, you know. I count everyone."',
       ],
       situations: {
         arrears: ['"You are in arrears. I have written it down. Now we both know, and we can both do something about it."', '"The notice goes on the door at Duoday twenty hundred. I would rather not put it there. You would rather I didn\'t. We agree on so much."'],
@@ -238,7 +238,7 @@ export const NPCS = {
       close: [
         '"You\'re the only one on the row I\'d trust with my locker code. It\'s 0000. I trust you not to tell anyone."',
         '"When you get out of here — and you will — send a postcard. A real one. With a picture of a plant."',
-        '"Remember that time with the souring vat? We stunk for a week. Best week."',
+        '"Remember that time with the souring vat? We stunk for a sixday. Best sixday."',
       ],
       situations: {
         unemployed: ['"They let you go? Idiots. Report every day, keep your registration up. I\'ll ask Gadd. Don\'t hold your breath. Actually, do; it\'s good for the lungs."'],

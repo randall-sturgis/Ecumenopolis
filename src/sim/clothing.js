@@ -77,19 +77,26 @@ export function soil(state, kind, fraction = 1) {
 
 /**
  * Decay of the worn garment. Off shift: −0.5 clean and −0.1 wear per hour. On a shift (state.job.shift), the
- * shift's soiling is spread evenly across its length, so a full shift costs exactly the §5.6 table. Returns events.
+ * shift's soiling is spread evenly across its scheduled hours (from the bell, not an early clock-in), so a full
+ * shift costs exactly the §5.6 table. Returns events.
  */
 export function stepClothing(state, hours) {
   const g = state.garments.find((x) => x.where === 'worn');
   if (!g) return [];
   const shift = state.job.shift;
-  if (shift && shift.soilKind && state.t > shift.clockedInH) {
-    const length = Math.max(0.5, shift.endH - shift.startH);
-    soil(state, shift.soilKind, hours / length);
-    return [];
+  let offHours = hours;
+  if (shift && shift.soilKind) {
+    // Only the hours after the shift starts soil at the shift's rate: waiting at the clock before the bell
+    // (clocked in early) is ordinary wear.
+    const from = Math.max(shift.startH, shift.clockedInH);
+    const onHours = clamp(state.t - from, 0, hours);
+    if (onHours > 0) soil(state, shift.soilKind, onHours / Math.max(0.5, shift.lengthH ?? shift.endH - shift.startH));
+    offHours = hours - onHours;
   }
-  g.clean = clamp(g.clean + J.soil.offShift.clean * hours, 0, 100);
-  g.wear = clamp(g.wear + J.soil.offShift.wear * hours, 0, 100);
+  if (offHours > 0) {
+    g.clean = clamp(g.clean + J.soil.offShift.clean * offHours, 0, 100);
+    g.wear = clamp(g.wear + J.soil.offShift.wear * offHours, 0, 100);
+  }
   return [];
 }
 

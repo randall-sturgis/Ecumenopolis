@@ -10,6 +10,7 @@
 // back to `housed`. After eviction, re-renting costs a 60 cr deposit plus a sixday's rent.
 import { TIME, NEEDS, HOUSING, ECON } from '../config.js';
 import { GARMENTS, ITEMS } from '../data/items.js';
+import { HOME_DOORS } from '../data/text.js';
 import { clamp } from '../core/math.js';
 import { cr, clock } from '../core/format.js';
 import { nextAt, weekdayOf, sixdayOf } from './clock.js';
@@ -78,6 +79,12 @@ export function owed(state) {
   return { rent, fee, release, total: rent + fee + release, sixdays };
 }
 
+/** A late fee still on the account while housed again (a grace lifted the arrears; the fee stays owing), in tenths. */
+export function feeOwedHoused(state) {
+  const h = state.housing;
+  return h.status === 'housed' && h.lateFeeCharged ? toTenths(HOUSING.lateFeeCr) : 0;
+}
+
 /** Cost to re-rent after eviction, in tenths. */
 export function reRentTenths(state) {
   return toTenths(HOUSING.reRentDepositCr) + toTenths(HOUSING.rentCr + HOUSING.levyCr + (state.world.mods.rentDelta ?? 0));
@@ -140,9 +147,11 @@ export function payRent(state) {
     return { ok: true, text: `Cell 4417-K is yours again, paid to ${weekdayOf(h.paidUntilH)} ${clock(h.paidUntilH)}.`, events };
   }
   if (h.status === 'housed') {
-    const cost = toTenths(rentCr(state));
-    if (!spendTenths(state, cost, 'Rent')) return { ok: false, text: `Rent is ${cr(cost)}.`, events };
+    const fee = feeOwedHoused(state);
+    const cost = toTenths(rentCr(state)) + fee;
+    if (!spendTenths(state, cost, 'Rent')) return { ok: false, text: fee ? `Rent and the late fee come to ${cr(cost)}.` : `Rent is ${cr(cost)}.`, events };
     h.paidUntilH += SIXDAY;
+    h.lateFeeCharged = false;
     state.stats.rentStreak = (state.stats.rentStreak ?? 0) + 1;
     events.push(moneyEvent(-cost, 'Rent'));
     return { ok: true, text: `Rent paid. The door is yours until ${weekdayOf(dueAtH(state))} ${clock(dueAtH(state))}.`, events };
@@ -189,6 +198,8 @@ export function canGrace(state) {
   if (h.graceUsedSixday === sixdayOf(state.t)) return 'You have had your grace this sixday.';
   if (h.status === 'housed' && h.paidUntilH - state.t > HOUSING.graceWindowHours) return 'Rent is not due yet.';
   if (!['housed', 'arrears', 'notice'].includes(h.status)) return 'Past grace now.';
+  // A day's grace pushes the due time 24 h; once that is already behind you, there is nothing left to push.
+  if (h.paidUntilH + HOUSING.grace.hours <= state.t) return 'Past grace now. Hollis wants the arrears, not promises.';
   if (h.graceForH === h.paidUntilH) return 'You already have a day.';
   return true;
 }
@@ -199,7 +210,10 @@ export function grantGrace(state) {
   h.graceUsedSixday = sixdayOf(state.t);
   h.graceForH = h.paidUntilH;
   if (h.status !== 'housed' && dueAtH(state) > state.t) {
+    // Back to housed until the new due time; the late fee already charged stays on the account
+    // (lateFeeCharged), collected with the next rent:pay.
     h.status = 'housed';
+    h.arrearsSinceH = null;
     h.noticeAtH = null;
     events.push({ type: 'housing', status: 'housed' });
   }
@@ -212,10 +226,14 @@ export function moveToLantern(state) {
   const cost = toTenths(HOUSING.lantern.depositCr + HOUSING.lantern.rentCr);
   if (!spendTenths(state, cost, 'Lantern Close deposit and rent')) return { ok: false, text: `Lantern Close takes ${cr(cost)} up front.`, events: [] };
   h.home = 'lanternCell';
+  state.flags.livedLantern = true; // so its door and bunk can later say 'any more'
   h.rent = HOUSING.lantern.rentCr;
-  h.paidUntilH = Math.max(h.paidUntilH, leaseEnd(state));
+  // The 100 cr buys a Lantern sixday on top of whatever the cell rent had already paid for.
+  h.paidUntilH = Math.max(h.paidUntilH + SIXDAY, leaseEnd(state));
   h.graceForH = null;
+  const fee = h.lateFeeCharged;
   clearArrears(state);
+  h.lateFeeCharged = fee; // a late fee lifted by a grace is still owed
   const events = [moneyEvent(-cost, 'Lantern Close deposit and rent'), { type: 'housing', status: 'housed' }];
   events.push(log(state, 'Level −53. Nine levels up, the air tastes of nothing at all, which is the point.', 'good'));
   return { ok: true, text: 'Lantern Close. Your crate goes up in the lift ahead of you.', events };
@@ -252,6 +270,7 @@ export function lockOut(state) {
 /** Evict: the hold is sold against the arrears, the home is gone. Returns events. */
 export function evict(state) {
   const h = state.housing;
+  const door = HOME_DOORS[h.home]?.door;
   let sold = 0;
   for (const entry of h.hold) {
     if (entry.kind === 'garment') {
@@ -273,7 +292,7 @@ export function evict(state) {
   state.stats.rentStreak = 0;
   const text = sold > 0
     ? `Evicted. The steward's hold was sold for ${cr(toTenths(sold))} against what you owed; the rest is written off with your name.`
-    : 'Evicted. Cell 4417-K has a new name on the door by evening.';
+    : `Evicted. ${door ? `Cell ${door}` : 'Your old cell'} has a new name on the door by evening.`;
   return [{ type: 'housing', status: 'evicted' }, log(state, text, 'warn')];
 }
 

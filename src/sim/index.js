@@ -1,6 +1,6 @@
 // The sim facade (§11.3): the only module the stage imports from sim/. FROZEN after the skeleton —
 // request signature changes in your package report; additive exports are allowed.
-import { NEEDS, HOUSING, TIME } from '../config.js';
+import { NEEDS, HOUSING, TIME, JOBS as JOBS_CONF } from '../config.js';
 import { PLACES } from '../data/places.js';
 import { cr, clock, dateLine, big, level as levelText } from '../core/format.js';
 import { dayOf, hourOf, weekdayOf, weekdayIndex, sixdayOf, localHour, nextAt, lightPhaseAt } from './clock.js';
@@ -9,7 +9,7 @@ import { needLevel, placeAq, airGrade as gradeOf, variety } from './needs.js';
 import { presentable } from './clothing.js';
 import { totalDebt, toTenths } from './economy.js';
 import { rentCr, dueAtH, owed } from './housing.js';
-import { scheduleFor, getJob, performance } from './work.js';
+import { scheduleFor, getJob, performance, worksClosed } from './work.js';
 import { choose } from './cards.js';
 import { npcsAt as whoIsAt, npcsPresent } from './npcs.js';
 import { planetPopulation, sectorPopulation, placeCensusAt } from './census.js';
@@ -39,7 +39,7 @@ export { talkOptions, lineFor, sayLine, peopleKnown, corvelStories, npcsPresent 
 export { placeCensusAt, censusLines } from './census.js';
 export { startEvent, upcomingEvents } from './events.js';
 export { hire, dismiss, addPosting } from './work.js';
-export { lockOut, dueAtH } from './housing.js';
+export { lockOut, dueAtH, hasAddress } from './housing.js';
 
 /**
  * Advance the world. ctx = { activity: 'idle'|'walk'|'hurry'|'sleep'|'shift'|'queue'|'ride'|'sit', crowdDensity? }.
@@ -114,17 +114,29 @@ function inText(hours) {
   return `in ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
 }
 
-/** The next thing due: { kind: 'shift'|'rent', label, atH, inHours, text } or null. */
+/** The next thing due: { kind: 'shift'|'rent', label, atH, inHours, text, overdue?, urgent? } or null. */
 function nextObligation(state) {
   const items = [];
   const shift = state.job.shift;
   if (shift) {
     items.push({ kind: 'shift', label: 'On shift', atH: shift.endH, inHours: shift.endH - state.t, text: `On shift · until ${clock(shift.endH)}` });
   } else if (state.job.id) {
-    for (let d = dayOf(state.t); d <= dayOf(state.t) + 6; d++) {
+    const today = dayOf(state.t);
+    for (let d = today; d <= today + 6; d++) {
       const s = scheduleFor(state, d);
-      if (s && s.startH > state.t) {
-        items.push({ kind: 'shift', label: 'Shift', atH: s.startH, inHours: s.startH - state.t, text: `Shift ${clock(s.startH)} · ${inText(s.startH - state.t)}` });
+      if (!s || d <= (state.job.lastShiftDay ?? 0)) continue; // no shift, or already worked, missed or excused
+      if (s.startH > state.t) {
+        const when = d === today ? clock(s.startH) : `${weekdayOf(s.startH)} ${clock(s.startH)}`;
+        items.push({ kind: 'shift', label: 'Shift', atH: s.startH, inHours: s.startH - state.t, text: `Shift ${when} · ${inText(s.startH - state.t)}` });
+        break;
+      }
+      // Past the bell, but the clock still takes a late card until startH + lateMaxHours.
+      const by = s.startH + JOBS_CONF.standing.lateMaxHours;
+      if (state.t <= by && !worksClosed(state)) {
+        items.push({
+          kind: 'shift', label: 'Late for shift', atH: s.startH, inHours: by - state.t, overdue: true, urgent: true,
+          text: `Late for shift ${clock(s.startH)} · clock in by ${clock(by)}`,
+        });
         break;
       }
     }

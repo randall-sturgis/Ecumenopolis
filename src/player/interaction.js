@@ -3,7 +3,7 @@
 // and E itself: a hotspot's menu from listActions, or the exit through the travel system.
 import { PLAYER } from '../config.js';
 import { clock, cr, dur } from '../core/format.js';
-import { listActions, canUseExit, npcsAt, isOpen, talkOptions } from '../sim/index.js';
+import { listActions, canUseExit, npcsAt, isOpen, talkOptions, select } from '../sim/index.js';
 import { NPCS } from '../data/npcs.js';
 
 const FACING_WEIGHT = 0.6; // metres of "nearness" credited to something straight ahead
@@ -130,7 +130,9 @@ export class Interaction {
     }
     if (state) {
       try {
-        const here = (npcsAt(def.id, state.t, state) ?? []).filter((n) => n.spot === spot.id).map((n) => NPCS[n.npcId]?.name?.split(' ')[0] ?? n.npcId);
+        // The short name ('Sister Amaryn', 'The inspector'), lower-cased after the first ('Hessa and the usher').
+        const here = (npcsAt(def.id, state.t, state) ?? []).filter((n) => n.spot === spot.id)
+          .map((n, i) => { const name = NPCS[n.npcId]?.short ?? NPCS[n.npcId]?.name ?? n.npcId; return i ? name.replace(/^The /, 'the ') : name; });
         if (here.length) parts.push(`${here.join(' and ')} ${here.length > 1 ? 'are' : 'is'} here`);
       } catch {
         // who is about is a nicety
@@ -169,6 +171,11 @@ export class Interaction {
         // no line is fine
       }
     }
+    // Clocking in bare-faced in bad air: the shift is hours in it, and F is easy to forget (§5.1).
+    if (options.some((o) => o.id === 'work:clockIn' && o.enabled !== false)) {
+      const warning = maskWarning(game.sim);
+      if (warning) lines.push(warning);
+    }
     game.ui.showActionMenu(target.label, options, lines);
   }
 
@@ -181,4 +188,20 @@ export class Interaction {
       return [];
     }
   }
+}
+
+/** 'Mask off in air D…' when the air here is bad and you own a mask you are not wearing; else ''. */
+export function maskWarning(state) {
+  const mask = state?.inventory?.mask;
+  if (!mask?.owned || mask.on) return '';
+  let air = null;
+  try {
+    air = select.airGrade(state);
+  } catch {
+    return '';
+  }
+  if (!air || !['D', 'E'].includes(air.grade)) return '';
+  return mask.cartridgeHours > 0
+    ? `Mask off, and the air here is ${air.grade} ${air.aq}. F puts it on before the hours start.`
+    : `The air here is ${air.grade} ${air.aq}, and your mask cartridge is spent.`;
 }

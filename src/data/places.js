@@ -403,7 +403,7 @@ export const PLACES = {
     census: { label: 'in Lantern Close', value: 9200 },
     crowd: { peak: 0, night: 0, far: 0 },
     ambience: { drone: 0.4, vent: 0.4, crowd: 0.1, reverb: 0.25, depth: 53 },
-    observe: 'Two point four by three. A tap of your own that counts every drop and bills you for it, a vent that does not rattle, a door nobody coughs through. The same city. A different life, by about forty centimetres a side.',
+    observe: 'Two point four by three. A tap of your own that counts every drop and bills you for it, a vent that does not rattle, a door nobody coughs through. The same city. A different life, by about sixty centimetres a side.',
     entries: ['fromGallery'],
     exits: [
       { id: 'door', to: 'lanternGallery', entry: 'fromCell', label: 'Door to the gallery', mode: 'walk', minutes: 0.5 },

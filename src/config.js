@@ -6,6 +6,10 @@
 // --- TIME ----------------------------------------------------------------------------------------
 export const TIME = {
   realSecondsPerGameHour: 60, // free roam: 1 game minute per real second
+  // Free roam while walking, hurrying or on a slidewalk: 1 game minute per 20 real seconds, so walking across a
+  // place costs about its exits' listed minutes (the hive's 70 m arc ≈ 2 min, the commute's ~235 m ≈ 12 min)
+  // and the 05:30 → 06:30 morning (tap, stall, Ring Line) fits on foot.
+  walkRealSecondsPerGameHour: 1200,
   skipRates: { default: 0.35, sleep: 0.9, shift: 0.5 }, // game hours per real second while skipping
   fadeSeconds: 1.0, // walk exits; the exit's minutes pass during the fade
   rideSeconds: { express: 22, lift: 10, freight: 10 }, // DESIGN: freight rides reuse the lift length
@@ -387,7 +391,7 @@ export const CARDS = {
   shift: { first: 0.5, secondChance: 0.35, second: 0.75, minCount: 20 },
   queue: { chance: 0.25, at: 0.5, minCount: 10 },
   moment: { chancePerHour: 0.12, perDay: [1, 3], minCount: 40 },
-  sisterLetter: { costCr: 10, everySixdays: [2, 3] },
+  sisterLetter: { costCr: 10, everySixdays: [2, 3], managingCr: 300 }, // she writes once you are known to be managing (300 cr saved, the Annex or Lantern Close)
 };
 
 // --- EVENTS (chances are per day; DESIGN gives them per sixday) ---------------------------------
