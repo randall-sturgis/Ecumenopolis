@@ -103,7 +103,7 @@ export function corridorModule(merge, opts) {
           merge.add(box(0.7, 1.05, shopW - 0.4), { position: [wallX + sx * 0.15, 0, zc], color: shade(colour, 0.8) }, lit);
           if (detail >= 1) merge.add(box(0.8, 0.06, shopW - 0.3), { position: [wallX + sx * 0.15, 1.05, zc], color: shade(P.trim, 1.1) }, lit);
         }
-        if (detail >= 2) {
+        if (detail >= 2 && shop.shelves !== false) {
           for (const y of [1.6, 2.3, 3.0]) merge.add(box(0.4, 0.05, shopW - 0.8), { position: [wallX + sx * (recess - 0.3), y, zc], color: shade(colour, 0.4) }, lit);
           // Wares: a scatter of small boxes and jars on the shelves.
           for (let k = 0; k < 10; k++) {

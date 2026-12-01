@@ -13,7 +13,7 @@ import * as inventory from '../sim/inventory.js';
 import * as policies from '../sim/policies.js';
 import { ITEMS, GARMENTS } from '../data/items.js';
 import { PLACES } from '../data/places.js';
-import { JOBS } from '../data/jobs.js';
+import { JOBS, isClerkJob } from '../data/jobs.js';
 import { CARDS, cardDef } from '../data/cards.js';
 import { EVENTS } from '../data/events.js';
 import { CONDITIONS } from '../sim/health.js';
@@ -245,7 +245,7 @@ export function installDebug(game) {
         s.job.id = jobId;
         s.job.standing = job.standingStart ?? s.job.standing ?? 50;
         s.job.shift = null;
-        if (jobId === 'clerk') {
+        if (isClerkJob(jobId)) {
           s.job.pass = true;
           s.job.certificate = true;
         }

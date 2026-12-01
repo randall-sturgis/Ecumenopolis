@@ -2,7 +2,8 @@
 //   buy:<itemId>            vendor = ctx.hotspotId; food and drink go to the pockets (with a purchase time, so they
 //                           spoil), tools install themselves, garments go in the bag, on-the-spot meals are eaten now.
 //                           At Brannoch's, a second row puts it on the slate (regard ≥ 60, ≤ 5 cr).
-//   sell:garment            one row per spare garment: floor(price × wear/100 × 0.3)
+//   sell:garment            one row per spare garment the buyer (the hotspot) takes: the Rag Exchange anything at
+//                           floor(price × wear/100 × 0.3); the Kessendine outfitter collars only (ECON.garmentBuyers)
 //   dole:queue              60–90 min in line, then a dole bar (two on the Name-Day); once a day
 //   lender:borrow/repay     Sallow Fen
 //   shelf:open              the pockets panel with the shelf column
@@ -17,7 +18,7 @@ import { cr, dur } from '../../core/format.js';
 import { randInt } from '../../core/rng.js';
 import { dayOf } from '../clock.js';
 import {
-  price, toTenths, slateRoom, sellValue, earn, moneyEvent, canBorrow, borrow, repay,
+  price, toTenths, slateRoom, sellValue, garmentBuyer, buyerTakes, NOT_THEIR_LINE, earn, moneyEvent, canBorrow, borrow, repay,
 } from '../economy.js';
 import {
   acquire, canAcquire, add, count, storeFromPockets, takeToPockets, shelfFree, shelfRows, reachableGarments, dropGarment,
@@ -101,35 +102,58 @@ register({
 });
 
 // --- sell:garment ---------------------------------------------------------------------------------
+// The buyer is the hotspot: the Rag Exchange takes anything spare; the Kessendine outfitter only its own collars
+// (ECON.garmentBuyers), and pays by wear and cleanliness.
+const BUYER_WORDS = {
+  ragExchange: {
+    none: 'Nothing spare to sell. (They will not take what you are wearing.)',
+    paid: (v) => `The Rag Exchange counts out ${v} and folds it onto a pile.`,
+  },
+  outfitter: {
+    none: 'Nothing they would buy. The outfitter takes collar suits, and not the one you are wearing.',
+    paid: (v) => `The outfitter turns the collar to the light, runs a thumb along the cuffs and pays ${v}. It will be pressed and on a hanger by Primday.`,
+    worn: 'The outfitter looks at the cuffs and shakes her head. "We do not buy rags. The Row will."',
+    line: 'The outfitter only buys collar suits.',
+  },
+};
+const buyerOf = (ctx) => (ECON.garmentBuyers?.[ctx.hotspotId] ? ctx.hotspotId : 'ragExchange');
+const wordsOf = (ctx) => BUYER_WORDS[buyerOf(ctx)] ?? BUYER_WORDS.ragExchange;
+const valueAt = (g, ctx) => sellValue(g, buyerOf(ctx) === 'ragExchange' ? undefined : buyerOf(ctx));
+
 register({
   id: 'sell:garment',
   label: (state, ctx) => {
     const g = state.garments.find((x) => x.uid === ctx.uid);
-    return g ? `Sell ${garmentLabel(state, g)}` : 'Sell a garment';
+    return g ? `Sell ${garmentLabel(state, g)}` : buyerOf(ctx) === 'outfitter' ? 'Sell a collar suit' : 'Sell a garment';
   },
   variants: (state, ctx) => {
-    const spare = reachableGarments(state).filter((g) => g.where !== 'worn');
+    const norms = garmentBuyer(buyerOf(ctx)).norms;
+    const spare = reachableGarments(state).filter((g) => g.where !== 'worn' && (!norms || norms.includes(GARMENTS[g.id]?.norm)));
     return spare.length ? spare.map((g) => ({ ...ctx, uid: g.uid })) : [ctx];
   },
   requires: (state, ctx) => {
     const g = state.garments.find((x) => x.uid === ctx.uid);
-    if (!g) return 'Nothing spare to sell. (They will not take what you are wearing.)';
+    const words = wordsOf(ctx);
+    if (!g) return words.none;
     if (g.where === 'worn') return 'Not the one you are wearing.';
-    if (sellValue(g) <= 0) return 'Worn to nothing. They would not give you a tenth for it.';
+    const takes = buyerTakes(g, buyerOf(ctx));
+    if (takes !== true) return (takes === NOT_THEIR_LINE ? words.line : words.worn) ?? takes;
+    if (valueAt(g, ctx) <= 0) return 'Worn to nothing. They would not give you a tenth for it.';
     return true;
   },
+  // Only a price this buyer would actually pay: a refused row shows its reason, not "+0 cr".
   detail: (state, ctx) => {
     const g = state.garments.find((x) => x.uid === ctx.uid);
-    return g ? `+${sellValue(g)} cr` : undefined;
+    const value = g && buyerTakes(g, buyerOf(ctx)) === true ? valueAt(g, ctx) : 0;
+    return value > 0 ? `+${value} cr` : undefined;
   },
   start: (state, ctx) => {
     const g = state.garments.find((x) => x.uid === ctx.uid);
-    const value = sellValue(g);
+    const value = valueAt(g, ctx);
+    const reason = `Sold ${GARMENTS[g.id]?.name ?? g.id}`;
     dropGarment(state, g.uid);
-    earn(state, value, `Sold ${GARMENTS[g.id]?.name ?? g.id}`);
-    return ok(`The Rag Exchange counts out ${cr(toTenths(value))} and folds it onto a pile.`, {
-      events: [moneyEvent(toTenths(value), `Sold ${GARMENTS[g.id]?.name ?? g.id}`)], sound: 'buy',
-    });
+    earn(state, value, reason);
+    return ok(wordsOf(ctx).paid(cr(toTenths(value))), { events: [moneyEvent(toTenths(value), reason)], sound: 'buy' });
   },
 });
 

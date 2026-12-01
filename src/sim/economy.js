@@ -104,12 +104,35 @@ export function price(state, itemId, vendorId) {
   return Math.round(p * 10) / 10;
 }
 
-/** What the Rag Exchange pays for a garment instance, in cr: floor(price × wear/100 × 0.3). */
-export function sellValue(garment) {
+/** A garment buyer's terms (ECON.garmentBuyers), by hotspot id; anything unlisted buys like the Rag Exchange. */
+export function garmentBuyer(buyerId) {
+  return ECON.garmentBuyers?.[buyerId] ?? { norms: null, factor: ECON.garmentSellFactor, cleanWeight: 0, minWear: 0 };
+}
+
+export const NOT_THEIR_LINE = 'Not their line.';
+
+/** Would this buyer take this garment at all? true, or the reason they will not (NOT_THEIR_LINE: the wrong kind). */
+export function buyerTakes(garment, buyerId) {
+  const def = GARMENTS[garment?.id];
+  const b = garmentBuyer(buyerId);
+  if (!def) return 'They do not know what that is.';
+  if (b.norms && !b.norms.includes(def.norm)) return NOT_THEIR_LINE;
+  if ((garment.wear ?? 0) < b.minWear) return 'Too worn for them.';
+  return true;
+}
+
+/**
+ * What a buyer pays for a garment instance, in whole cr. The Rag Exchange (the default): floor(price × wear/100 × 0.3).
+ * Others (ECON.garmentBuyers) also weigh cleanliness; a buyer who would not take it pays 0. Never above the list price.
+ */
+export function sellValue(garment, buyerId) {
   const def = GARMENTS[garment?.id];
   if (!def) return 0;
+  if (buyerId && buyerTakes(garment, buyerId) !== true) return 0;
+  const b = garmentBuyer(buyerId);
   const base = def.price ?? def.value ?? ECON.plainTunicValueCr;
-  return Math.floor(base * (garment.wear / 100) * ECON.garmentSellFactor);
+  const cleanK = 1 - b.cleanWeight + b.cleanWeight * ((garment.clean ?? 100) / 100);
+  return Math.max(0, Math.min(base, Math.floor(base * (garment.wear / 100) * b.factor * cleanK + 1e-9)));
 }
 
 // --- Debts --------------------------------------------------------------------------------------

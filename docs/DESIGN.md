@@ -541,7 +541,17 @@ The HUD bar shows presentable in the current place.
 | `mend:kit` | anywhere | 40 min | 1 kit use | wear +20, up to 85 |
 | `favour:odile` | Odile | — | 1 cr | wear +30, up to 90 (regard ≥ 40) |
 | `outfit:change` | cell hook, works locker, or anywhere private | 3 min | — | swap the worn garment |
+| `laundry:drop` | Kessendine laundry drop (06–20 local) | instant | 5 cr | a spare (not worn, not torn) garment leaves your pockets for a ticket; at most 3 tickets |
+| `laundry:collect` | Kessendine laundry drop | instant | — | once 6 h have passed (and the counter is open): back clean 100, dry, pressed (wear +5, up to 90) |
 | `buy` | Rag Exchange or Kessendine outfitter | — | see item table | — |
+| `sell:garment` | Rag Exchange (anything spare); Kessendine outfitter (spare collar suits only) | — | — | see §6.4 |
+
+The laundry drop is a real drop-off, not a wait: the garment is taken out of `state.garments` into a ticket in
+`state.inventory.laundry` and nothing happens to it while it is away (no soiling, no theft, no steward's hold).
+Tickets never expire; the pockets panel lists them under "At the laundry". A ticket counts as ready only when the
+6 h are up *and* the counter is open (`ticketCollectable` in `sim/clothing.js`): the drop-off line, the collect
+rows, the pockets panel and the one-off thought all go by that, and every time they give is in Kessendine time
+("Ready from 06:00 tomorrow, Kessendine time"). A garment's uid stays reserved while it is away.
 
 ### 5.7 Employment (HUD: "Work")
 
@@ -566,8 +576,13 @@ treats an idle, unregistered resident as a vagrant. The HUD label switches betwe
 - **Pay** = the job's wage, ×0.9 if performance < 0.6 *or* presentable < 40 (the two do not stack),
   minus garnishment (§6.5).
 - **Standing ≥ 80**: the foreman offers overtime (a half shift, +18 cr, sleep −16, runs straight on
-  from the shift) and an advance with no fee. After 3 sixdays at ≥ 80 you are promoted to **lead
-  tender** (+6 cr per shift).
+  from the shift) and an advance with no fee.
+- **Promotion** (`data/jobs.js` `PROMOTIONS`, checked each Primday in `work.js`): standing ≥ 80 on 3
+  Primdays running (`job.highStandingSixdays`, counted for any post) promotes a vat tender to **lead
+  tender** (+6 cr per shift) and a clerk to **senior clerk** (+10 cr per shift: same desk, shift, soiling
+  and dress line). Standing is kept, today's shift is still worked, and the count restarts. Everything
+  meant for a vat tender asks `VAT_JOBS`/`isVatJob`, everything meant for a clerk `CLERK_JOBS`/`isClerkJob`
+  (the pass, the Annex desk, the clerks' cards, the sister's letter, the Collar's steps, NPC lines).
 - **Standing < 15**: a final warning card.
 - **Standing 0** (from any source: lateness, absence, a card): dismissed, and registration starts at 60.
   Off shift this happens on the next sim step. On shift the shift is flagged `dismissAtEnd` and runs on:
@@ -597,6 +612,7 @@ figures.
 | `leadTender` | vatWorks | Dawn | 46 | promotion |
 | `ductCrew` | sump | Swing 14:30–22:30 | 56 | posting + duct coverall worn |
 | `clerk` | kessendine (Annex) | 05:00–13:00 Ostrevane time | 70 | certificate, letter, presentable ≥ 70, interview |
+| `seniorClerk` | kessendine (Annex) | as clerk | 80 | promotion; presentable ≥ 70 |
 | `dayLabour` | exchange (porterage) | 07–13 or 14–20 | 30 cash | an Exchange draw |
 
 ### 5.8 Health
@@ -700,6 +716,8 @@ Day labour is cash too.
 | `proteinSkewer` | Cultured protein skewer | 7 | Pell's | food +30; protein; keeps 1 |
 | `greensPouch` | Greens pouch | 5 (3 at the terraces) | apothecary stall, growers' market | food +14, health +3; greens; keeps 2 |
 | `algaePaste` | Algae paste tube | 2.5 | junction kiosk, terraces | food +20; algae; keeps 8 |
+| `steamedDumplings` | Steamed dumplings | 6 | Kessendine steam counter (on the spot, 15 min) | food +34; protein |
+| `cressRoll` | Cress roll | 5.5 | Kessendine steam counter | food +16, health +3; greens; keeps 2 |
 | `doleBar` | Dole bar | 0 | Provision Hall | food +22; protein; keeps 2 |
 | `sealedWater` | Sealed water 0.5 L | 1.5 | stalls, kiosks | water +15 (safe), carried |
 | `purifier` | Purifier strip | 1 | apothecary | next 4 L drawn are safe |
@@ -718,7 +736,10 @@ Day labour is cash too.
 | `ductCoverall` | Duct coverall (work) | 12 | Rag Exchange | required on the duct crew |
 | `collarSuit` | Kessendine collar suit (kessendine) | 58 | Kessendine outfitter | wear 100 |
 
-Garments can be sold at the Rag Exchange for `floor(price × wear/100 × 0.3)`.
+Garments can be sold at the Rag Exchange for `floor(price × wear/100 × 0.3)`. The Kessendine outfitter
+(`ECON.garmentBuyers.outfitter`) buys back spare collar suits only, from wear 40 up, for
+`floor(price × 0.5 × wear/100 × (0.5 + 0.5 × clean/100))`: 29 cr for a new one, never more than its new price.
+At clean 20 it pays the same as the Row; above 20 it pays more (after rounding down, at least as much), below 20 less.
 
 **Price modifiers.** `world.mods.price[tag]` is a multiplier, e.g. a yeast blight gives
 `{ yeast: 1.33 }`. Presentable < 40 gives ×1.1 at stalls. `economy.price(state, itemId, vendorId)` is
@@ -970,8 +991,14 @@ planet roughly 64,000 km around. Each place below lists its id, name, builder, d
   cooler light, plant boxes), plus an annex wing. The walkable concourse is 150 × 30 m. AQ 72.
 - **Hotspots:**
   - `annexDesk` → `annex:apply`, `work:clockIn` (clerk)
-  - `outfitter` → `buy` (collarSuit)
+  - `outfitter` → `buy` (collarSuit), `sell:garment` (spare collar suits; §6.4)
   - `teaKiosk` → `buy` (spicedLoaf 4.5, sealedWater 2)
+  - `laundryDrop` (06–20) → `laundry:drop`, `laundry:collect` (§5.6): a counter with garments in paper on a
+    rail, a press and an attendant; right side, between the outfitter and the tea kiosk. Its attendant (like the
+    steam counter's) is merged into the stall's hours-keyed glow, so goes dark with the stall
+  - `steamCounter` (07–20) → `buy` (steamedDumplings 6, eaten at the counter; cressRoll 5.5): stools,
+    steamer baskets and steam (whiter and lower than Pell's, so it shows against the pale stall; none when shut),
+    an attendant; left side, past the annex glass
   - `bench` → `sit`
   - `carrels` (where the clerk shift is posed)
 - **Exits:**
@@ -1067,7 +1094,8 @@ planet roughly 64,000 km around. Each place below lists its id, name, builder, d
   player is coughing or presentable < 20, agents keep 1.5 m away: a quiet indignity.
 - **FarCrowd** (see §7.4).
 - **Ambient vignettes**: 6–10 per place, from loiter anchors with short barks in the message log
-  ("A vendor calls the price of cakes."). They are text-only, with no extra animation beyond posing.
+  ("A vendor calls the price of cakes."). They are text-only, with no extra animation beyond posing. A line about
+  one stall (`STALL_BARKS` in `world/crowd.js`, by hotspot id) is said at that stall and only while it is open.
 
 ### 8.2 Named people (`data/npcs.js` + `sim/npcs.js`)
 
@@ -1374,7 +1402,7 @@ src/
       travel.js                P1  travel, travel:habit, busy:abandon, lift:panel
       commerce.js              P2  buy, sell:garment, dole:queue, lender:borrow, lender:repay, shelf:open
       housing.js               P2  rent:pay, rent:prepay, rent:grace, hold:reclaim, home:lantern, terminal:bills
-      clothing.js              P2  wash:hall, wash:trough, mend:kit, outfit:change
+      clothing.js              P2  wash:hall, wash:trough, mend:kit, outfit:change, laundry:drop, laundry:collect
       work.js                  P2  work:clockIn, work:overtime, work:advance, work:letter, exchange:*, class:attend,
                                    study, exam:sit, annex:apply, permit:kessendine
       social.js                P3  talk, favour:*, dice, coin:drop, read:board, read:news, read:plaque, telescope,
@@ -1462,7 +1490,8 @@ export and keep the old one working.
   water: { allotmentLeft, allotmentDay, purifiedLitres, flaskCap, flaskLitres },
   meals: [tag, …],                                      // last 8
   body: { conditions: [{ id, sinceH, untilH, treated }], lowSleepHours, lowClothesHours, collapses: [t, …], calmNight: false },
-  inventory: { items: { [itemId]: qty }, mask: { owned, on, cartridgeHours }, soapUses, mendUses, shade: false },
+  inventory: { items: { [itemId]: qty }, mask: { owned, on, cartridgeHours }, soapUses, mendUses, shade: false,
+               laundry: [{ uid, garment /* the instance, away */, droppedH, readyH, paidTenths, told }] /* clothing.js defaults: [] */ },
   shelf: [{ itemId, boughtAt }],                        // max 6
   garments: [{ uid, id, clean, wear, wetUntilH, where: 'worn'|'carried'|'shelf'|'hold' }],
   housing: { home: 'cell'|'lanternCell'|null, status, paidUntilH, rent /* cr per sixday */, lateFeeCharged, graceUsedSixday, graceForH, hold: [] },

@@ -156,7 +156,6 @@ export const BARKS = {
     'A clerk straightens another clerk\'s collar without breaking stride.',
     'Somebody reads a ledger on the move and does not bump into anyone. It looks practised.',
     'Two residents discuss a plant box as if it were a mutual friend.',
-    'A tea kiosk keeper polishes the same cup, slowly, waiting for the rush.',
     'Someone at the mirror straightens a collar that was already straight.',
     'The inspector says "Next" in exactly the same voice every time. It is almost restful.',
     'A woman counts out her permit money in tenths, twice, before she joins the line.',
@@ -166,6 +165,13 @@ export const BARKS = {
     'A man holds his son up to the glass and says nothing at all.',
     'Someone is crying very quietly, and is fine.',
   ],
+};
+
+// Lines about one stall, said near it and only while it is open (a shut counter has no queue to lean into).
+export const STALL_BARKS = {
+  teaKiosk: ['A tea kiosk keeper polishes the same cup, slowly, waiting for the rush.'],
+  laundryDrop: ['A man collects a suit in paper from the laundry and carries it flat, like a tray.'],
+  steamCounter: ['Steam rolls off the dumpling baskets and the queue leans into it.'],
 };
 
 const BARK_SET = { corridor: 'tallowRow', well: 'hive', station: 'junction', works: 'works', plaza: 'plaza', hall: 'hall', terraces: 'terraces', sump: 'sump', overlook: 'overlook' };
@@ -382,18 +388,24 @@ export class Crowd {
     this.vignettes = [];
     const def = this.def;
     if (!def || !this.view?.anchors || (def.crowd?.peak ?? 0) <= 0) return;
-    const pool = [...(BARKS[def.id] ?? BARKS[BARK_PLACE[def.id]] ?? BARKS[BARK_SET[def.builder]] ?? []), ...BARKS.common];
+    const general = [...new Set([...(BARKS[def.id] ?? BARKS[BARK_PLACE[def.id]] ?? BARKS[BARK_SET[def.builder]] ?? []), ...BARKS.common])];
+    const pool = general.map((text) => ({ text, hotspot: null }));
     const spots = [];
     for (const { spots: list } of this.loiters) for (const s of list) spots.push({ x: s.x, z: s.z });
     for (const h of def.hotspots ?? []) {
       const a = this.view.anchors[h.id];
-      if (a) spots.push({ x: a.x, z: a.z });
+      if (!a) continue;
+      spots.push({ x: a.x, z: a.z });
+      for (const text of STALL_BARKS[h.id] ?? []) pool.push({ text, hotspot: h, x: a.x, z: a.z });
     }
     const [lo, hi] = CROWD.vignettes;
     const n = Math.min(spots.length, pool.length, lo + Math.floor(this.rng() * (hi - lo + 1)));
-    const lines = shuffle([...new Set(pool)], this.rng).slice(0, n);
-    const places = shuffle(spots, this.rng).slice(0, n);
-    this.vignettes = places.map((p, i) => ({ ...p, text: lines[i], said: false }));
+    const lines = shuffle(pool, this.rng).slice(0, n);
+    const places = shuffle(spots, this.rng);
+    // A stall's own line is said at that stall; the rest at a loiter spot or a counter.
+    this.vignettes = lines.map((line) => ({
+      ...(line.hotspot ? { x: line.x, z: line.z } : places.pop()), text: line.text, hotspot: line.hotspot, said: false,
+    }));
   }
 
   // --- The player in a queue -----------------------------------------------------------------------
@@ -891,8 +903,11 @@ export class Crowd {
     if (this.barkCooldown > 0 || this.game.mode !== 'playing' || !this.vignettes.length) return;
     const p = this.game.player?.position;
     if (!p) return;
+    const t = this.game.sim?.t ?? 0;
+    const schedule = this.def?.lightSchedule ?? 'ostrevane';
     for (const v of this.vignettes) {
       if (v.said) continue;
+      if (v.hotspot && !isOpen({ hours: v.hotspot.hours, days: v.hotspot.days }, t, schedule)) continue; // shut: wait
       if (Math.hypot(v.x - p.x, v.z - p.z) < 4.5) {
         v.said = true;
         this.barkCooldown = 30;

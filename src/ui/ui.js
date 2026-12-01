@@ -6,6 +6,7 @@ import { CENSUS, NEEDS, TIME } from '../config.js';
 import { cr, clock, dateLine, dur, big, level } from '../core/format.js';
 import { clamp } from '../core/math.js';
 import { PLACES } from '../data/places.js';
+import { isVatJob } from '../data/jobs.js';
 import * as CARD_DATA from '../data/cards.js';
 import { Panels } from './panels.js';
 import { MapView } from './map.js';
@@ -96,7 +97,7 @@ export function needEffects(id, value, state) {
     case 'employment':
       if (state?.job?.id) {
         if (value < 15) out.push('A final warning is coming. At 0 you are dismissed.');
-        else if (value >= 80 && ['vatTender', 'leadTender'].includes(state.job.id)) out.push('The foreman offers overtime and a free advance.');
+        else if (value >= 80 && isVatJob(state.job.id)) out.push('The foreman offers overtime and a free advance.');
       } else if (value < 30) out.push('At 0: a vagrancy notice and a 20 cr fine.');
       break;
     case 'health':

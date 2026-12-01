@@ -320,8 +320,10 @@ export const PLACES = {
     ],
     hotspots: [
       { id: 'annexDesk', label: 'Records Annex desk', actions: ['annex:apply', 'work:clockIn'] },
-      { id: 'outfitter', label: 'Outfitter', hours: [6, 20], actions: ['buy:collarSuit'] },
+      { id: 'outfitter', label: 'Outfitter', hours: [6, 20], actions: ['buy:collarSuit', 'sell:garment'] },
       { id: 'teaKiosk', label: 'Tea kiosk', hours: [6, 20], actions: ['buy:spicedLoaf', 'buy:sealedWater'] },
+      { id: 'laundryDrop', label: 'Laundry drop', hours: [6, 20], actions: ['laundry:drop', 'laundry:collect'] },
+      { id: 'steamCounter', label: 'Steam counter', hours: [7, 20], actions: ['buy:steamedDumplings', 'buy:cressRoll'] },
       { id: 'bench', label: 'Bench', actions: ['sit'] },
       { id: 'carrels', label: 'Clerks\' carrels', actions: [] },
     ],

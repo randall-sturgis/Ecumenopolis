@@ -8,6 +8,7 @@
 //   clerkPath frugal, plus the clerical course, study, the exam (in a washed tunic), the letter and the Annex
 import { PLACES } from '../data/places.js';
 import { ITEMS } from '../data/items.js';
+import { isClerkJob } from '../data/jobs.js';
 import { JOBS as J, HOUSING, CLOTHING } from '../config.js';
 import { createState } from './state.js';
 import { advance, perform, listActions, canUseExit, chooseCard } from './index.js';
@@ -348,7 +349,7 @@ function clerkErrands(state, mem) {
   const wd = weekdayIndex(state.t);
   const day = dayOf(state.t);
   const C = J.clerk;
-  if (j.id === 'clerk') return null;
+  if (isClerkJob(j.id)) return null;
 
   // The letter: ask Gadd after a shift once standing allows.
   if (!j.letter && j.standing >= J.letterStanding && at(state, 'vatWorks') && h < 15) {
@@ -434,7 +435,7 @@ function clerkErrands(state, mem) {
 }
 
 export function clerkPath(state, mem = {}) {
-  if (state.job.id === 'clerk') return clerkWorker(state, mem);
+  if (isClerkJob(state.job.id)) return clerkWorker(state, mem);
   return frugalCore(state, mem, { errands: clerkErrands, bedHour: 21.75 });
 }
 

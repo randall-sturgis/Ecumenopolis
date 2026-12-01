@@ -6,6 +6,7 @@ import { register, ok, fail } from './registry.js';
 const took = (text, extra = {}) => ok(text, { minutes: undefined, ...extra });
 import { JOBS as J, ECON, CLOTHING, GOALS } from '../../config.js';
 import { PLACES } from '../../data/places.js';
+import { VAT_JOBS, isClerkJob, sameJobFamily } from '../../data/jobs.js';
 import { cr, clock, big } from '../../core/format.js';
 import { chance } from '../../core/rng.js';
 import { dayOf, sixdayOf, weekdayIndex, localHour, nextAt } from '../clock.js';
@@ -18,7 +19,6 @@ import {
   scheduleFor, SHIFT_ACTION,
 } from '../work.js';
 
-const VAT_JOBS = ['vatTender', 'leadTender'];
 const C = J.clerk;
 const X = J.exchange;
 const log = (state, text, kind = 'plain') => {
@@ -185,7 +185,7 @@ register({
   activity: 'queue',
   pose: 'queue',
   variants: (state, ctx) => {
-    const list = postings(state).filter((p) => p.jobId !== state.job.id);
+    const list = postings(state).filter((p) => !sameJobFamily(p.jobId, state.job.id)); // not your own post, nor the one below it
     return list.length ? list.map((p) => ({ ...ctx, postingId: p.id })) : [ctx];
   },
   requires: (state, ctx) => {
@@ -400,7 +400,7 @@ register({
   label: 'Apply for a clerk\'s post',
   minutes: J.interviewMinutes,
   activity: 'wait',
-  visible: (state) => state.job.id !== 'clerk',
+  visible: (state) => !isClerkJob(state.job.id),
   requires: (state) => {
     if (!state.job.certificate) return 'The desk wants a clerical certificate.';
     if (!state.job.letter) return 'The desk wants a hiring letter from your foreman.';

@@ -147,7 +147,7 @@ ecu.event('waterCut')            // start a world event now
 ecu.ill('greyCough')             // start a condition
 ecu.card('stickyValve')          // force a card
 ecu.regard('corvel', 60)
-ecu.hire('clerk')
+ecu.hire('clerk')                // any post in data/jobs.js: 'seniorClerk', 'leadTender', 'ductCrew'…
 ecu.evict()                      // jump the housing state to lockedOut
 ecu.autoplay('frugal', 6)        // run a bot policy for 6 days headless, then reload the place
 ecu.quality('low')               // 'low' halves far geometry and the crowd, and the pixel ratio

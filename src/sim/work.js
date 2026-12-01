@@ -6,7 +6,7 @@
 // SHIFT_ACTION); stepWork deals shift cards at their times; the busy's completion calls finishShift (pay,
 // standing, soiling done along the way by clothing.stepClothing). Day labour runs through the same record.
 import { JOBS as J, TIME, NEEDS } from '../config.js';
-import { JOBS, POSTINGS } from '../data/jobs.js';
+import { JOBS, POSTINGS, VAT_JOBS, PROMOTIONS, isClerkJob } from '../data/jobs.js';
 import { clamp } from '../core/math.js';
 import { cr, clock } from '../core/format.js';
 import { chance } from '../core/rng.js';
@@ -35,7 +35,6 @@ export const defaults = {
 };
 
 export const SHIFT_ACTION = 'work:clockIn';
-const VAT_JOBS = ['vatTender', 'leadTender'];
 
 export function getJob(id) {
   return JOBS[id] ?? null;
@@ -96,21 +95,21 @@ function changeStanding(state, delta) {
 
 // --- Hiring and dismissal -------------------------------------------------------------------------
 
-/** Take a post. Returns events. Used by the Exchange, the Annex, promotion and ecu.hire. */
+/** Take a post. Returns events. Used by the Exchange, the Annex and ecu.hire (a promotion goes through promote()). */
 export function hire(state, jobId) {
   const def = getJob(jobId);
   if (!def) return [];
   const j = state.job;
   const from = j.id;
   j.id = jobId;
-  j.standing = jobId === 'leadTender' && from === 'vatTender' ? j.standing : def.standingStart;
+  j.standing = PROMOTIONS[from]?.to === jobId ? j.standing : def.standingStart;
   j.shift = null;
   j.lastShiftDay = dayOf(state.t); // a new post starts tomorrow
   j.hiredDay = dayOf(state.t);
   j.highStandingSixdays = 0;
   j.warned = false;
   j.registered = true;
-  if (jobId === 'clerk') j.pass = true;
+  if (isClerkJob(jobId)) j.pass = true;
   return [{ type: 'job', kind: 'hired', jobId }];
 }
 
@@ -395,14 +394,24 @@ function onNewDay(state, day) {
   if (weekdayOfDay(day) === 0 && j.id) {
     if (j.standing >= J.promotion.standing) j.highStandingSixdays = (j.highStandingSixdays ?? 0) + 1;
     else j.highStandingSixdays = 0;
-    if (j.id === 'vatTender' && j.highStandingSixdays >= J.promotion.sixdays) {
-      j.id = 'leadTender';
-      j.highStandingSixdays = 0;
-      events.push({ type: 'job', kind: 'promoted', jobId: 'leadTender' });
-      events.push(log(state, `Lead tender. Gadd tells you at the clock, as if it were a weather report. Six more a shift.`, 'good'));
-    }
+    const promotion = PROMOTIONS[j.id];
+    if (promotion && j.highStandingSixdays >= J.promotion.sixdays) events.push(...promote(state, promotion));
   }
   return events;
+}
+
+/**
+ * A promotion within the same family of posts (PROMOTIONS): same place, clock and shift, standing kept, the
+ * count toward the next one restarts. Unlike hire() it does not push the first shift to tomorrow: today's shift is
+ * worked in the new post. Returns events.
+ */
+export function promote(state, promotion = PROMOTIONS[state.job.id]) {
+  const j = state.job;
+  if (!promotion || !getJob(promotion.to)) return [];
+  j.id = promotion.to;
+  j.highStandingSixdays = 0;
+  if (isClerkJob(j.id)) j.pass = true;
+  return [{ type: 'job', kind: 'promoted', jobId: promotion.to }, log(state, promotion.line, 'good')];
 }
 
 /** Settle scheduled shifts that passed without a clock-in: absent (−35, or −10 with a sick chit) or excused. */

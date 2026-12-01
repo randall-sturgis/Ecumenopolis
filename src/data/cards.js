@@ -17,8 +17,10 @@
 //   'sixday:<n>:<earned>:<spent>:<nights>:<shifts>:<passed>:<spoken>:<closer>'  the Restday summary (tenths)
 import { ARC_DONE, ARC_TEXT, SIXDAY, CORVEL_STORIES } from './text.js';
 import { cr, big } from '../core/format.js';
+import { VAT_JOBS, CLERK_JOBS } from './jobs.js';
 
-const VAT = ['vatTender', 'leadTender'];
+const VAT = VAT_JOBS;
+const CLERK = CLERK_JOBS;
 const ROW = ['tallowRow'];
 const CORRIDORS = ['tallowRow', 'hive', 'junction', 'kessendine', 'lanternGallery'];
 const OSTREVANE_CORRIDORS = ['tallowRow', 'hive', 'junction', 'lanternGallery'];
@@ -209,26 +211,26 @@ export const CARDS = [
     choices: [{ label: 'Listen', effects: { needs: { sleep: 2 }, log: 'Then the pumps come back, and the heat, and the shouting. But you had the minute.' } }],
   },
   {
-    id: 'clerkLedger', pool: 'shift', weight: 1, when: { jobs: ['clerk'] },
+    id: 'clerkLedger', pool: 'shift', weight: 1, when: { jobs: CLERK },
     title: 'An error in the ledger',
-    text: 'A senior clerk\'s summary has two columns transposed. It is a small error. It is also, you realise, a whole family\'s ration entitlement on Level −70.',
+    text: 'One of the senior clerks\' summaries has two columns transposed. It is a small error. It is also, you realise, a whole family\'s ration entitlement on Level −70.',
     choices: [
-      { label: 'Flag it politely', effects: { standing: 3, chance: { p: 0.3, effects: { standing: -3, log: 'The senior clerk does not care to be corrected by a new collar, however politely.' }, else: { log: 'The senior clerk corrects it without comment and, the next day, says good morning to you first.' } } } },
+      { label: 'Flag it politely', effects: { standing: 3, chance: { p: 0.3, effects: { standing: -3, log: 'The senior clerk does not care to be corrected, however politely, by anyone with fewer years at the Annex.' }, else: { log: 'The senior clerk corrects it without comment and, the next day, says good morning to you first.' } } } },
       { label: 'Correct it quietly yourself', effects: { standing: 1, log: 'Nobody notices. On Level −70, somebody gets what they were owed.' } },
       { label: 'It\'s not your column', effects: { log: 'You file it. It is not your column. You think about Level −70 on the expressway home.' } },
     ],
   },
   {
-    id: 'clerkTea', pool: 'shift', weight: 1, once: true, when: { jobs: ['clerk'], shiftPhase: 'mid' },
+    id: 'clerkTea', pool: 'shift', weight: 1, once: true, when: { jobs: CLERK, shiftPhase: 'mid' },
     title: 'The clerks\' tea',
     text: 'At the half-shift the clerks gather for tea in the corridor alcove. It costs a credit, everyone puts one in, and you are, for the first time, asked.',
     choices: [
-      { label: 'Put in a credit', effects: { credits: -1, standing: 2, needs: { water: 8 }, log: 'The tea is real leaf. They talk about promotions you will never get and gardens you will never see. You laugh in the right places.' } },
+      { label: 'Put in a credit', effects: { credits: -1, standing: 2, needs: { water: 8 }, log: 'The tea is real leaf. They talk about who is up for what, and about gardens you will never see. You laugh in the right places.' } },
       { label: 'Keep working', effects: { log: 'You keep working. They notice, in the way people notice weather.' } },
     ],
   },
   {
-    id: 'clerkFile', pool: 'shift', weight: 0.8, once: true, when: { jobs: ['clerk'] },
+    id: 'clerkFile', pool: 'shift', weight: 0.8, once: true, when: { jobs: CLERK },
     title: 'A file from Tallow Row',
     text: 'A residence record crosses your desk: Hive 12, Level −62. The name is someone you used to pass at the tap gallery every morning. The entry is a death, three sixdays old.',
     choices: [
@@ -237,7 +239,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkLate', pool: 'shift', weight: 1, when: { jobs: ['clerk'], shiftPhase: 'late' },
+    id: 'clerkLate', pool: 'shift', weight: 1, when: { jobs: CLERK, shiftPhase: 'late' },
     title: 'A stack before you go',
     text: 'The supervisor sets a stack of permits on your desk and says, "Before you go tonight. Only if you have time." It is two hours of shift and rather more than two hours of permits.',
     choices: [
@@ -261,7 +263,7 @@ export const CARDS = [
     choices: [{ label: 'Accept the tip', effects: { credits: 2, log: '"Nobody carries glass like that any more," she says, and presses two credits into your hand.' } }],
   },
   {
-    id: 'clerkTeaRound', pool: 'shift', weight: 0.8, when: { jobs: ['clerk'], shiftPhase: 'mid' },
+    id: 'clerkTeaRound', pool: 'shift', weight: 0.8, when: { jobs: CLERK, shiftPhase: 'mid' },
     title: 'The tea tin',
     text: 'The tea tin comes round the desks at the half-shift, rattling. A credit in, a cup out. The woman carrying it is already looking at the next desk.',
     choices: [
@@ -270,7 +272,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkPetitioner', pool: 'shift', weight: 1, when: { jobs: ['clerk'] },
+    id: 'clerkPetitioner', pool: 'shift', weight: 1, when: { jobs: CLERK },
     title: 'At the counter',
     text: 'A man in work greys from somewhere below has come up to the Annex counter with a form filled in the wrong ink. He has taken a day off to bring it. It will be refused.',
     choices: [
@@ -279,7 +281,7 @@ export const CARDS = [
     ],
   },
   {
-    id: 'clerkStampPad', pool: 'shift', weight: 0.8, when: { jobs: ['clerk'] },
+    id: 'clerkStampPad', pool: 'shift', weight: 0.8, when: { jobs: CLERK },
     title: 'A dry pad',
     text: 'Your stamp pad has gone dry halfway down a stack. Requisitions for a new one go through a form, which needs a stamp.',
     choices: [

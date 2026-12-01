@@ -9,7 +9,7 @@ import { CAMERA, TRAVEL } from '../../config.js';
 import { localHour } from '../../sim/index.js';
 import { box, plane, cylinder, atlasPlane, beam, MergeBuilder } from '../kit/geometry.js';
 import { palette as paletteOf, panelled, vertexLambert, resistFog, signFace, strip as stripMat } from '../kit/materials.js';
-import { signAtlas, belt as beltTexture, board as boardTexture } from '../kit/textures.js';
+import { signAtlas, belt as beltTexture, board as boardTexture, glow as glowTexture } from '../kit/textures.js';
 import { StripSet } from '../kit/instancing.js';
 import { corridorSection, corridorModule, recession, lightPools, shade, mixHex, glowCard } from '../backdrop.js';
 
@@ -57,7 +57,9 @@ const LAYOUTS = {
       L3: { id: 'annexDesk', kind: 'desk' },
       L4: { kind: 'annex', span: 5 },
       R4: { id: 'outfitter', kind: 'shop', glow: '#f4ecd8' },
+      R6: { id: 'laundryDrop', kind: 'shop', glow: '#e4f0ff', colour: '#3c5878', blade: 'LAUNDRY', fittings: 'laundry', attendant: { coat: '#d8dce4', hair: '#2a2420' } },
       R8: { id: 'teaKiosk', kind: 'shop', glow: '#ffe8c0' },
+      L10: { id: 'steamCounter', kind: 'shop', glow: '#ffd8a0', colour: '#7a3a2a', stools: true, blade: 'DUMPLINGS', fittings: 'steamers', attendant: { coat: '#f0ece4', hair: '#4a3020' } },
     },
     free: {
       bench: { kind: 'bench', x: 5, z: -14 },
@@ -117,6 +119,17 @@ export function build(def, kit, rng) {
     return glowGroups.get(key).material;
   };
   const glowAlways = glowFor(null);
+  // People behind a counter: one lit material per opening hours, hidden while the stall is shut.
+  const staffGroups = new Map(); // hours key → { material, hours }
+  const staffFor = (hours) => {
+    const key = hoursKey(hours);
+    if (!staffGroups.has(key)) {
+      const material = vertexLambert().clone();
+      owned.push(material);
+      staffGroups.set(key, { material, hours });
+    }
+    return staffGroups.get(key).material;
+  };
   const stallHours = [5, 22];
   const merge = new MergeBuilder();
 
@@ -239,15 +252,21 @@ export function build(def, kit, rng) {
         if (first) {
           wallAnchor(it.id, sx, zc);
           bandSign(it, label, { style: { bg: shade(colour, 0.4).getStyle(), border: P.accent }, sub: hours ? `OPEN ${pad(hours[0])}:00–${pad(hours[1])}:00` : undefined });
-          bladeSign(it, label, { style: { bg: P.sign } });
+          bladeSign(it, it.blade ?? label, { style: { bg: P.sign } });
           pools.push({ x: sx * (half - 1.8), z: zc, w: M - 1.5, d: 4.2, color: it.glow ?? P.glow });
+          if (it.fittings === 'laundry') laundryFittings(sx, zc, M - 1.4);
+          if (it.fittings === 'steamers') steamerFittings(sx, zc, M - 1.4, hours ?? stallHours);
+          // The attendant is there while the stall is open and goes home when it shuts.
+          if (it.attendant) attendant(sx, zc + (it.fittings === 'laundry' ? 1.2 : -0.8), it.attendant, staffFor(hours ?? stallHours));
           if (it.stools) {
             for (let k = 0; k < 4; k++) {
               const z = zc - 2.4 + k * 1.6;
               merge.add(cylinder(0.22, 0.18, 0.72, 8), { position: [sx * (half - 1.25), 0, z], color: P.metal }, flat);
               merge.add(cylinder(0.26, 0.26, 0.08, 10), { position: [sx * (half - 1.25), 0.72, z], color: shade(colour, 0.7) }, flat);
             }
-            // Steam over the noodle pots.
+          }
+          if (it.stools && it.fittings !== 'steamers') {
+            // Steam over the noodle pots (the steam counter makes its own, over the baskets).
             const steam = glowCard({ color: '#fff4e0', size: 1.2, opacity: 0.18 });
             steam.position.set(sx * (half + 0.5), 2.6, zc);
             steam.rotation.y = -sx * Math.PI / 2;
@@ -258,7 +277,7 @@ export function build(def, kit, rng) {
             });
           }
         }
-        return { kind: 'shop', colour, glow: it.glow ?? P.glow, dim: 0.85, hours: hours ?? stallHours, width: M - 1.4 };
+        return { kind: 'shop', colour, glow: it.glow ?? P.glow, dim: 0.85, hours: hours ?? stallHours, width: M - 1.4, shelves: it.fittings !== 'laundry' };
       }
       case 'tap': {
         // A long recess of brass taps over a trough, with a tally reader; it spans `span` modules.
@@ -463,6 +482,91 @@ export function build(def, kit, rng) {
         if (first && it.id) bandSign(it, label);
         return { kind: 'shutter', colour };
     }
+  }
+
+  // --- Stall fittings (merged: no draw calls of their own) ---------------------------------------------
+  /** Someone behind the counter: a coat, shoulders and a head, facing the corridor. */
+  // `material` is the stall's staff material (staffFor), hidden outside the stall's hours.
+  function attendant(sx, z, { coat = '#d8d4cc', hair = '#2a2420', skin = '#b88a68' } = {}, material = flat) {
+    const x = sx * (half + 0.85);
+    merge.add(cylinder(0.2, 0.24, 0.8, 8), { position: [x, 0.62, z], color: coat }, material); // torso above the counter's hidden legs
+    merge.add(box(0.26, 0.12, 0.56), { position: [x, 1.38, z], color: coat }, material); // shoulders
+    merge.add(cylinder(0.06, 0.07, 0.1, 6), { position: [x, 1.48, z], color: skin }, material); // neck
+    merge.add(cylinder(0.11, 0.1, 0.24, 8), { position: [x, 1.56, z], color: skin }, material); // head
+    merge.add(cylinder(0.115, 0.115, 0.07, 8), { position: [x + sx * 0.01, 1.78, z], color: hair }, material);
+    for (const dz of [-0.3, 0.3]) merge.add(box(0.1, 0.5, 0.1), { position: [x, 0.92, z + dz], color: coat }, material); // arms
+  }
+
+  /** The laundry drop: a rail of garments in paper at the back, a press, parcels and a ticket board. */
+  function laundryFittings(sx, zc, w) {
+    const back = sx * (half + 1.05);
+    merge.add(cylinder(0.025, 0.025, w - 1.2, 6), { position: [back, 2.35, zc - (w - 1.2) / 2], rotation: [Math.PI / 2, 0, 0], color: P.metal }, flat);
+    const papers = ['#d6cfbf', '#cbc3b0', '#ddd6c6'];
+    const inside = ['#26324f', '#5c5f63', '#26324f', '#7d6f5e', '#8a4b2c'];
+    const n = Math.floor((w - 1.6) / 0.42);
+    for (let k = 0; k < n; k++) {
+      const z = zc - (w - 1.6) / 2 + 0.2 + k * 0.42;
+      merge.add(box(0.03, 0.12, 0.03), { position: [back, 2.23, z], color: P.metal }, flat); // hanger hook
+      merge.add(box(0.07, 0.95, 0.36), { position: [back, 1.28, z], color: papers[k % papers.length] }, flat); // the paper cover
+      merge.add(box(0.075, 0.18, 0.2), { position: [back, 2.06, z], color: inside[k % inside.length] }, flat); // a collar showing at the top
+    }
+    // The press: a padded board and a hinged lid, at one end of the recess.
+    const px = sx * (half + 0.95);
+    merge.add(box(0.5, 0.9, 0.7), { position: [px, 0, zc + w / 2 - 0.7], color: shade(P.metal, 0.8) }, flat);
+    merge.add(box(0.46, 0.1, 0.66), { position: [px, 0.9, zc + w / 2 - 0.7], color: '#d8d0c0' }, flat);
+    merge.add(box(0.44, 0.08, 0.62), { position: [px, 1.08, zc + w / 2 - 0.7], rotation: [0, 0, -sx * 0.5], color: shade(P.metal, 1.1) }, flat);
+    // Parcels on the counter, tied with string, waiting to be collected.
+    for (let k = 0; k < 4; k++) {
+      const z = zc - 2.6 + k * 0.62;
+      merge.add(box(0.4, 0.12 + (k % 2) * 0.05, 0.48), { position: [sx * (half + 0.12), 1.11, z], color: papers[(k + 1) % papers.length] }, flat);
+      merge.add(box(0.41, 0.02, 0.03), { position: [sx * (half + 0.12), 1.2 + (k % 2) * 0.05, z], color: '#8a6a4a' }, flat);
+    }
+    // The ticket board on the cheek: rows of small white stubs.
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+      merge.add(box(0.02, 0.1, 0.07), { position: [sx * (half + 0.08), 1.5 + r * 0.16, zc - w / 2 + 0.3 + c * 0.11], color: (r + c) % 3 ? '#f4f2ea' : '#c8d8f0' }, flat);
+    }
+  }
+
+  /** The steam counter: stacks of steamer baskets and a pot, behind the stools, and steam off them while it is open. */
+  function steamerFittings(sx, zc, w, hours) {
+    const x = sx * (half + 0.12);
+    for (const [k, z] of [[0, zc + 1.6], [1, zc + 2.4], [2, zc + 3.0]]) {
+      const n = 3 + (k % 2);
+      for (let j = 0; j < n; j++) merge.add(cylinder(0.22, 0.22, 0.11, 10), { position: [x, 1.11 + j * 0.115, z], color: j % 2 ? '#b8946a' : '#c8a478' }, flat);
+      merge.add(cylinder(0.2, 0.23, 0.07, 10), { position: [x, 1.11 + n * 0.115, z], color: '#8a6a48' }, flat); // lid
+    }
+    // A stock pot on a ring at the back, and the menu card above it.
+    const back = sx * (half + 0.95);
+    merge.add(cylinder(0.28, 0.28, 0.12, 10), { position: [back, 0.9, zc + 2.2], color: '#2a2a2c' }, flat);
+    merge.add(cylinder(0.26, 0.24, 0.5, 10), { position: [back, 1.02, zc + 2.2], color: '#9a9a98' }, flat);
+    merge.add(box(0.04, 0.5, 1.4), { position: [sx * (half + 1.17), 1.9, zc - 0.4], color: '#f0e6cc' }, flat);
+    for (let r = 0; r < 4; r++) merge.add(box(0.045, 0.035, 0.9 - (r % 2) * 0.3), { position: [sx * (half + 1.16), 2.28 - r * 0.1, zc - 0.5], color: '#5a2a1a' }, flat);
+    // Steam. Pell's additive warm card adds light, and against Kessendine's pale, brightly lit stalls there is no
+    // light left to add: it vanishes. This is a normally blended, slightly cool haze over the baskets instead,
+    // which reads against cream the way real steam does against a lit window. None when the counter shuts.
+    const schedule = def.lightSchedule ?? 'ostrevane';
+    const steamMat = new THREE.MeshBasicMaterial({
+      color: '#c4ccd6', map: glowTexture(), transparent: true, opacity: 0.85, depthWrite: false, fog: false,
+    });
+    owned.push(steamMat);
+    const puffs = [zc + 1.6, zc + 2.7].map((z, k) => {
+      const card = new THREE.Mesh(plane(1.8, 1.3), steamMat);
+      card.name = 'steam';
+      card.renderOrder = 2;
+      card.rotation.y = -sx * Math.PI / 2;
+      card.position.set(sx * (half + 0.15), 1.95, z);
+      group.add(card);
+      return { card, k };
+    });
+    updaters.push((dt, t, now) => {
+      const open = isOpenAt(hours, localHour(t ?? 0, schedule));
+      for (const { card, k } of puffs) {
+        card.visible = open;
+        if (!open) continue;
+        card.position.y = 2.05 + Math.sin(now * 0.9 + k * 2.1) * 0.14;
+        card.scale.setScalar(1 + Math.sin(now * 1.3 + k * 1.7) * 0.15);
+      }
+    });
   }
 
   // --- Kessendine's annex: the records cascade behind glass --------------------------------------------
@@ -907,7 +1011,7 @@ export function build(def, kit, rng) {
   for (let i = 1; i < nMod; i += 3) for (const sx of [-1, 1]) loiter.push([sx * (half - 1.5), zOf(i) + 0.9]);
   lanes.push({ id: 'loiter', kind: 'loiter', points: loiter, width: 0.6, weight: 0.6 });
   // Queue lanes for counters that queue, when the layout did not already make one.
-  for (const id of ['brannoch', 'pell', 'airBar', 'apothecary', 'annexDesk', 'teaKiosk', 'outfitter']) {
+  for (const id of ['brannoch', 'pell', 'airBar', 'apothecary', 'annexDesk', 'teaKiosk', 'outfitter', 'laundryDrop', 'steamCounter']) {
     const a = anchors[id];
     if (!a || lanes.some((l) => l.id === id)) continue;
     const sx = Math.sign(a.x) || 1;
@@ -977,6 +1081,7 @@ export function build(def, kit, rng) {
           const open = isOpenAt(hours, hour);
           material.color.setScalar(open ? 1 : 0.035); // linear: about a fifth as bright on screen
         }
+        for (const { material, hours } of staffGroups.values()) material.visible = isOpenAt(hours, hour);
       }
     },
     onLight(light) {

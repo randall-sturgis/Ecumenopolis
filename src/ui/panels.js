@@ -1,6 +1,6 @@
 // Owner: P7 — the big panels (§3): Tab pockets, T tally, L ledger, J journal, N news. One is open at a time; the
 // clock waits while it is. Content comes from select.* and the plain state; actions run through the SimDriver.
-import { select, listActions, hasAddress } from '../sim/index.js';
+import { select, listActions, hasAddress, laundryReadyText, ticketCollectable } from '../sim/index.js';
 import { NEEDS, HOUSING, TIME } from '../config.js';
 import { cr, clock, dateLine, dur, big } from '../core/format.js';
 import { clamp } from '../core/math.js';
@@ -27,10 +27,10 @@ const STATUS_TEXT = {
 const TENDING = {
   air: 'A mask (F) with a cartridge in it; the oxygen booth at the Breath of Kell (3 cr); time in good air: the infirmary, the Exchange, the Terraces, the Overlook.',
   water: 'The Tally card allows 4 L a day at the tap gallery. Carry the flask. Sealed water is safe and dear; the grey tap is free and is not.',
-  food: 'Stalls, Pell’s counter, the works canteen; the dole bar at the Provision Hall, 16–19. Vary it: yeast, algae, greens, protein.',
+  food: 'Stalls, Pell’s counter, the works canteen, the Kessendine steam counter; the dole bar at the Provision Hall, 16–19. Vary it: yeast, algae, greens, protein.',
   shelter: 'Rent and air levy, due each Restday 12:00, at the steward’s office or the cell terminal.',
   sleep: 'R: the bunk, a sleep-hall cot (3 cr) or a bench. The hour you go to bed sets tomorrow.',
-  clothing: 'The wash-hall (2 cr, 45 min), the tap-gallery trough (2 L of allotment), a mending kit, or Odile.',
+  clothing: 'The wash-hall (2 cr, 45 min), the tap-gallery trough (2 L of allotment), a mending kit, or Odile. In Kessendine, the laundry drop takes a spare for 5 cr and has it pressed in six hours.',
   employment: 'Clock in by the shift start, fed and rested. Without a post: report to the Exchange once a day.',
   health: 'Keep the other needs above 40 and the diet varied. The infirmary is free, 08–20, closed Restday.',
 };
@@ -282,9 +282,28 @@ export class Panels {
       + section('Breath', maskHtml);
     const right = section('In your pockets', `${itemRows || `<p class="muted">Lint, a Tally card${state.housing?.home === 'lanternCell' ? ', the key to 0212-C' : state.housing?.home ? ', the key to 4417-K' : ''}.</p>`}${uses.length ? `<div class="uses">${uses.map((u) => `<div>${esc(u)}</div>`).join('')}</div>` : ''}`)
       + (carried.length ? section('Carried clothes', carried.map((g) => garmentRow(g, 'carried')).join('')) : '')
+      + this.#laundryHtml(state)
       + this.#shelfHtml(state, atHome, options);
     return [`<div class="cols">${`<div class="col">${left}</div><div class="col">${right}</div>`}</div>`,
       `${esc(state.name)} · ${cr(state.credits ?? 0)} on you${presentable != null ? ` · presentable ${presentable}` : ''}`];
+  }
+
+  /** Tickets at the Kessendine laundry drop: what is away, and when it can be collected. */
+  #laundryHtml(state) {
+    const tickets = state.inventory?.laundry ?? [];
+    if (!tickets.length) return '';
+    const rows = tickets.map((tk) => {
+      const def = GARMENTS[tk.garment?.id] ?? { name: tk.garment?.id ?? 'Garment' };
+      const done = state.t >= tk.readyH;
+      const now = done && safe(() => ticketCollectable(state, tk), false);
+      const when = safe(() => laundryReadyText(tk.readyH, state.t), '');
+      const facts = now ? 'Clean and pressed, waiting at the laundry drop on the Kessendine concourse.'
+        : done ? `Clean and pressed. The counter opens at ${when}.`
+          : `Ready from ${when}, at the laundry drop on the concourse.`;
+      return `<div class="item"><div class="i-name">${esc(def.name)} ${now ? '<span class="tag good">ready</span>' : done ? '<span class="tag">pressed</span>' : '<span class="tag">ticket</span>'}</div>
+        <div class="i-facts">${esc(facts)}</div></div>`;
+    }).join('');
+    return section('At the laundry', rows);
   }
 
   #shelfHtml(state, atHome, options) {
@@ -372,10 +391,19 @@ export class Panels {
 
     // This sixday's money, grouped by reason.
     const entries = (state.ledger ?? []).filter((e) => e.t >= sixdayStart);
+    // Reasons are grouped regardless of case, under their latest spelling: a label that changed case between
+    // versions (an older save's "Wash your kessendine collar suit") still makes one row.
     const group = (sign) => {
       const sums = new Map();
-      for (const e of entries) if (Math.sign(e.delta) === sign) sums.set(e.reason, (sums.get(e.reason) ?? 0) + e.delta);
-      return [...sums.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+      for (const e of entries) {
+        if (Math.sign(e.delta) !== sign) continue;
+        const key = String(e.reason ?? '').toLowerCase();
+        const row = sums.get(key) ?? { reason: e.reason, sum: 0 };
+        row.reason = e.reason;
+        row.sum += e.delta;
+        sums.set(key, row);
+      }
+      return [...sums.values()].map((r) => [r.reason, r.sum]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
     };
     const income = group(1);
     const spending = group(-1);

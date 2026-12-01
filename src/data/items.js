@@ -23,6 +23,11 @@ export const ITEMS = {
   proteinSkewer: food('proteinSkewer', 'Cultured protein skewer', 7, ['protein'], { food: 30 }, 1, 'Grown in a vat not unlike yours.'),
   greensPouch: food('greensPouch', 'Greens pouch', 5, ['greens'], { food: 14, health: 3 }, 2, 'Actual leaves. They wilt if you wait.'),
   algaePaste: food('algaePaste', 'Algae paste tube', 2.5, ['algae'], { food: 20 }, 8, 'Green, salty, keeps forever, tastes like it.'),
+  steamedDumplings: food('steamedDumplings', 'Steamed dumplings', 6, ['protein'], { food: 34 }, 0,
+    'Six to a basket, pleated by someone who has pleated a million. Eaten at the counter, off a paper square.',
+    { onSpot: true, eatMinutes: 15 }),
+  cressRoll: food('cressRoll', 'Cress roll', 5.5, ['greens'], { food: 16, health: 3 }, 2,
+    'Pressed grain and cress, rolled in a leaf and tied. Travels in a pocket for a day or two.'),
   doleBar: food('doleBar', 'Dole bar', 0, ['protein'], { food: 22 }, 2, 'Stamped with the Provender Ministry seal.'),
   sealedWater: thing('sealedWater', 'Sealed water 0.5 L', 'drink', 1.5, 'Safe, sealed and overpriced.',
     { effects: { water: 15 }, litres: 0.5, eatMinutes: 1 }),
@@ -42,7 +47,7 @@ export const ITEMS = {
 export const GARMENTS = {
   usedTunic: { id: 'usedTunic', name: 'Used tunic', norm: 'ostrevane', price: 7, wear: 50, clean: 60, colour: '#7d6f5e' },
   plainTunic: { id: 'plainTunic', name: 'Plain tunic', norm: 'ostrevane', price: null, wear: 45, clean: 70, colour: '#6b7480' },
-  workGreys: { id: 'workGreys', name: 'Work greys', norm: 'work', price: 14, wear: 100, clean: 100, colour: '#5c5f63' },
+  workGreys: { id: 'workGreys', name: 'Work greys', plural: true, norm: 'work', price: 14, wear: 100, clean: 100, colour: '#5c5f63' },
   ductCoverall: { id: 'ductCoverall', name: 'Duct coverall', norm: 'work', price: 12, wear: 100, clean: 100, colour: '#8a4b2c' },
   collarSuit: { id: 'collarSuit', name: 'Kessendine collar suit', norm: 'kessendine', price: 58, wear: 100, clean: 100, colour: '#26324f' },
 };
@@ -59,6 +64,7 @@ export const VENDORS = {
   waterSeller: { sealedWater: 1.2 },
   outfitter: {},
   teaKiosk: { spicedLoaf: 4.5, sealedWater: 2 },
+  steamCounter: {},
   provisionHall: {},
 };
 

@@ -234,8 +234,14 @@ export const ECON = {
   telescope: 0.5,
   rumour: 0.5,
   garmentSellFactor: 0.3, // floor(price × wear/100 × 0.3)
+  // Who else buys second-hand clothes, by hotspot id (sell:garment). Anyone unlisted (the Rag Exchange) takes
+  // anything at garmentSellFactor. The Kessendine outfitter takes only its own collars, from wear 40 up, and pays
+  // floor(price × 0.5 × wear/100 × (0.5 + 0.5 × clean/100)): 29 cr for a new one, never above its new price.
+  garmentBuyers: {
+    outfitter: { norms: ['kessendine'], factor: 0.5, cleanWeight: 0.5, minWear: 40 },
+  },
   plainTunicValueCr: 7, // DESIGN: the start tunic has no list price; resale values it like a used tunic
-  stallVendors: ['brannoch', 'pell', 'ragExchange', 'apothecary', 'kiosk', 'growers', 'waterSeller', 'outfitter', 'teaKiosk'],
+  stallVendors: ['brannoch', 'pell', 'ragExchange', 'apothecary', 'kiosk', 'growers', 'waterSeller', 'outfitter', 'teaKiosk', 'steamCounter'],
   repayChunkCr: 10, // lender:repay offers "all" and a chunk of this size
   debts: {
     lender: { borrowCr: 30, owedCr: 36, dueDays: 6, rollover: 0.2, maxOutstandingCr: 90 },
@@ -281,7 +287,7 @@ export const HOUSING = {
 
 // --- JOBS ---------------------------------------------------------------------------------------
 export const JOBS = {
-  wages: { vatTender: 40, leadTender: 46, ductCrew: 56, clerk: 70, dayLabour: 30 }, // net cr per shift
+  wages: { vatTender: 40, leadTender: 46, ductCrew: 56, clerk: 70, seniorClerk: 80, dayLabour: 30 }, // net cr per shift
   headTithe: 0.1, // wages are net of it; the payslip shows both
   standingStart: 50,
   performance: { penalty: 0.15, min: 0.3 },
@@ -318,6 +324,8 @@ export const JOBS = {
     earlyApplication: { hours: [6, 7], bonus: 0.1 },
     passPermitCr: 3,
   },
+  // Promotion from clerk (data/jobs.js PROMOTIONS): same desk, shift and soiling; the Annex's dress line is unchanged.
+  seniorClerk: { presentable: 70 },
   shiftCards: { first: 0.5, secondChance: 0.35, second: 0.75 },
   // P2 additions
   clockInEarlyHours: 1.5, // how long before the start the clock takes your card
@@ -325,7 +333,7 @@ export const JOBS = {
   tobinCover: { regard: 40, perSixday: 1 }, // Tobin punches you in once per sixday
   exchange: {
     reportMinutes: 20, registerMinutes: 30, postingsMinutes: 2, applyMinutes: 30, sponsorMinutes: 20,
-    applyChance: { ductCrew: 0.55, leadTender: 0, vatTender: 0.5, clerk: 0 }, applyRetryDays: 1,
+    applyChance: { ductCrew: 0.55, leadTender: 0, vatTender: 0.5, clerk: 0, seniorClerk: 0 }, applyRetryDays: 1,
     noAddressStatuses: ['lockedOut', 'evicted'],
     drawEntryHours: [[5, 6.25], [12, 13.25]], // when you can put your name in for the 06:00 and 13:00 draws
     drawMinutesAfter: 5, // entering after the draw hour still gets you a late draw this quickly
@@ -350,6 +358,9 @@ export const CLOTHING = {
     trough: { minutes: 40, litres: 2, soap: 1, clean: 80, wetHours: 6 },
   },
   mend: { minutes: 40, wear: 20, cap: 85 },
+  // The Kessendine laundry drop (laundry:drop / laundry:collect): hand in a spare garment, pay up front, collect it
+  // clean and pressed once readyHours have passed (and the counter is open). Nothing happens to it while it is away.
+  laundry: { costCr: 5, readyHours: 6, clean: 100, pressWear: 5, pressCap: 90, maxTickets: 3 },
   odile: { costCr: 1, wear: 30, cap: 90, regard: 40 },
   outfitMinutes: 3,
   soapUsesPerCake: 4,

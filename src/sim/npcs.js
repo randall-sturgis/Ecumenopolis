@@ -2,6 +2,7 @@
 // that come with knowing them (Odile's loans, Hollis's sign, Corvel's stories and illness, Wick's rumours,
 // Tobin covering a late start, Brannoch's warnings, your sister's letters).
 import { NPCS } from '../data/npcs.js';
+import { isClerkJob } from '../data/jobs.js';
 import { PLACES } from '../data/places.js';
 import { EVENTS } from '../data/events.js';
 import { CORVEL_STORIES, CORVEL_VENT, GENERIC, WICK_NOTHING } from '../data/text.js';
@@ -107,7 +108,7 @@ const SITUATIONS = {
   arrears: (s) => ['arrears', 'notice'].includes(s.housing.status),
   homeless: (s) => ['lockedOut', 'evicted'].includes(s.housing.status) || !s.housing.home,
   unemployed: (s) => !s.job.id,
-  clerk: (s) => s.job.id === 'clerk',
+  clerk: (s) => isClerkJob(s.job.id),
   duct: (s) => s.job.id === 'ductCrew',
   lantern: (s) => s.housing.home === 'lanternCell',
   hungry: (s) => s.needs.food < NEEDS.food.perfBelow,
@@ -407,10 +408,10 @@ export function stepNpcs(state, prevT) {
   // Your sister writes from Brackwater every two or three sixdays, once you are known to be managing.
   if (state.world.letterDueDay == null) state.world.letterDueDay = 8 + randInt(state, 0, 4);
   if (free && day >= state.world.letterDueDay && (placeId === state.housing.home || placeId === 'cell') &&
-      (state.credits >= toTenths(C.sisterLetter.managingCr) || state.job.id === 'clerk' || state.housing.home === 'lanternCell')) {
+      (state.credits >= toTenths(C.sisterLetter.managingCr) || isClerkJob(state.job.id) || state.housing.home === 'lanternCell')) {
     const ids = ['sisterLetter1', 'sisterLetter2', 'sisterLetter3'];
     let id = ids[state.world.letterIndex % ids.length];
-    if (id === 'sisterLetter3' && state.job.id !== 'clerk') id = 'sisterLetter3Managing'; // the desk is a clerk's
+    if (id === 'sisterLetter3' && !isClerkJob(state.job.id)) id = 'sisterLetter3Managing'; // the desk is a clerk's
     state.world.letterIndex += 1;
     const [a, b] = C.sisterLetter.everySixdays;
     state.world.letterDueDay = day + randInt(state, a * 6, b * 6);

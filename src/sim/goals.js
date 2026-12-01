@@ -6,6 +6,7 @@
 import { HINTS, ARC_TEXT, DAY_LINE, WARNINGS } from '../data/text.js';
 import { GOALS, HEALTH, TIME } from '../config.js';
 import { NPCS } from '../data/npcs.js';
+import { isClerkJob } from '../data/jobs.js';
 import { cr, big } from '../core/format.js';
 import { dayOf, sixdayOf, nextAt } from './clock.js';
 import { totalDebt, toTenths } from './economy.js';
@@ -106,8 +107,8 @@ function collarSteps(state) {
   if (j.certificate) done.add(1);
   if (state.garments.some((g) => g.id === 'collarSuit')) done.add(2);
   if (j.letter) done.add(3);
-  if (j.id === 'clerk' || j.pass) done.add(4);
-  if (j.id === 'clerk' && j.shift) done.add(5);
+  if (isClerkJob(j.id) || j.pass) done.add(4);
+  if (isClerkJob(j.id) && j.shift) done.add(5);
   state.world.collarSteps = [...done].sort();
   return done.size;
 }

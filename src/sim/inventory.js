@@ -134,7 +134,8 @@ export function addGarment(state, id, { clean, wear, where = 'carried' } = {}) {
   const def = GARMENTS[id];
   state.inventory.nextUid ??= state.garments.length + 1;
   let uid = `g${state.inventory.nextUid++}`;
-  while (state.garments.some((g) => g.uid === uid)) uid = `g${state.inventory.nextUid++}`;
+  const taken = (u) => state.garments.some((g) => g.uid === u) || (state.inventory.laundry ?? []).some((tk) => tk.uid === u);
+  while (taken(uid)) uid = `g${state.inventory.nextUid++}`;
   const garment = { uid, id, clean: clean ?? def?.clean ?? 100, wear: wear ?? def?.wear ?? 100, wetUntilH: 0, where };
   state.garments.push(garment);
   return garment;

@@ -40,6 +40,7 @@ export { placeCensusAt, censusLines } from './census.js';
 export { startEvent, upcomingEvents } from './events.js';
 export { hire, dismiss, addPosting } from './work.js';
 export { lockOut, dueAtH, hasAddress } from './housing.js';
+export { laundryReadyText, ticketCollectable } from './clothing.js';
 
 /**
  * Advance the world. ctx = { activity: 'idle'|'walk'|'hurry'|'sleep'|'shift'|'queue'|'ride'|'sit', crowdDensity? }.

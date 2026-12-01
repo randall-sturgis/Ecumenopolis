@@ -32,11 +32,37 @@ export const JOBS = {
     shift: { start: TIME.shifts.clerk[0], end: TIME.shifts.clerk[1], days: WEEKDAYS },
     wageCr: J.wages.clerk, soil: J.soil.clerk, requires: { presentable: J.clerk.presentable }, standingStart: J.standingStart, soilKind: 'clerk',
   },
+  seniorClerk: {
+    words: { boss: 'the supervisor', stand: 'sat at your desk' },
+    id: 'seniorClerk', name: 'Senior clerk, Kessendine Records Annex', placeId: 'kessendine', clockHotspot: 'annexDesk',
+    shift: { start: TIME.shifts.clerk[0], end: TIME.shifts.clerk[1], days: WEEKDAYS },
+    wageCr: J.wages.seniorClerk, soil: J.soil.clerk, requires: { presentable: J.seniorClerk.presentable }, standingStart: J.standingStart, soilKind: 'clerk',
+  },
   dayLabour: {
     words: { boss: 'the yard boss', stand: 'carried your crates' },
     id: 'dayLabour', name: 'Day labour, porterage', placeId: 'exchange', clockHotspot: 'porterYard',
     shift: { start: TIME.dayLabourShifts[0][0], end: TIME.dayLabourShifts[0][1], days: ALL_DAYS, alt: TIME.dayLabourShifts[1] },
     wageCr: J.wages.dayLabour, soil: J.soil.dayLabour, requires: {}, standingStart: 0, soilKind: 'dayLabour', cash: true,
+  },
+};
+
+// Families of posts: a promotion keeps you in the family, so everything meant for a vat tender (Gadd, Tobin,
+// the foreman's overtime, the vat cards) or for a clerk (the pass, the Annex desk, the clerks' cards, the sister's
+// letter) asks these lists, never a single id.
+export const VAT_JOBS = ['vatTender', 'leadTender'];
+export const CLERK_JOBS = ['clerk', 'seniorClerk'];
+export const isVatJob = (jobId) => VAT_JOBS.includes(jobId);
+export const isClerkJob = (jobId) => CLERK_JOBS.includes(jobId);
+/** Are two posts in the same family (the same post, or one a promotion of the other)? */
+export const sameJobFamily = (a, b) => a === b || (isVatJob(a) && isVatJob(b)) || (isClerkJob(a) && isClerkJob(b));
+
+// Promotions (work.js onNewDay): after J.promotion.sixdays Primdays running at standing ≥ J.promotion.standing,
+// `from` becomes `to`, standing kept, and the line is logged in the voice of the place.
+export const PROMOTIONS = {
+  vatTender: { to: 'leadTender', line: 'Lead tender. Gadd tells you at the clock, as if it were a weather report. Six more a shift.' },
+  clerk: {
+    to: 'seniorClerk',
+    line: 'Senior clerk. The supervisor tells you at the desk, between two files, and goes back to the second. Ten more a shift, a stamp with your own number on it, and the window seat nobody else wanted.',
   },
 };
 
